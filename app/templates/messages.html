@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block title %}Messages{% endblock %}{% block content %}
+<section class="dashhead">{% if side == 'applicant' %}<a href="{{ url_for('main.dashboard') }}">← Dashboard</a>{% else %}<a href="{{ url_for('vacancies.applicants', vid=application.vacancy_id) }}">← Applicants</a>{% endif %}<label>PRIVATE MESSAGES</label>
+<h1>{{ application.vacancy.title }}</h1><p>{% if side == 'applicant' %}Between you and {{ application.vacancy.employer.name }}{% else %}Between {{ application.vacancy.employer.name }} and {{ application.applicant.name }}{% endif %} · only the applicant and the employer's recruiters can read this.</p></section>
+<section class="section tight"><div class="thread">
+{% for m in messages %}{% set mine = m.sender_id == current_user.id %}<div class="msg {{ 'mine' if mine else 'theirs' }}"><div class="msg-meta"><b>{{ 'You' if mine else m.sender.name }}</b> · {{ m.created_at|local('%d %b %Y, %H:%M') }}{% if mine and m.read_at %} · read{% endif %}</div><p>{{ m.body }}</p></div>
+{% else %}<p class="empty">No messages yet.</p>{% endfor %}</div>
+{% if open_for_messages %}<form method="post" class="form" data-once><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Your message<textarea name="body" rows="4" maxlength="{{ max_length }}" required></textarea></label><button class="btn small">Send message</button></form>
+{% else %}<div class="notice">This application is {{ application.status|lower }}, so the conversation is read-only.</div>{% endif %}
+</section>{% endblock %}

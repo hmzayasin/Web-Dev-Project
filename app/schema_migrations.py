@@ -8,11 +8,10 @@ def upgrade_schema(engine):
             "cv_upload_version": "INTEGER NOT NULL DEFAULT 0",
         },
         "application": {
-            "cv_filename": "VARCHAR(255)",   # per-application CV copy
+            "cv_filename": "VARCHAR(255)",                # per-application CV copy
+            "cv_removed_at": "DATETIME",                  # M: CV retention / account deletion
         },
         "vacancy": {
-            "version": "INTEGER NOT NULL DEFAULT 1",
-            "closing_date": "DATE",
             "removal_reason": "TEXT",
             "removed_at": "DATETIME",
             "closing_date": "DATE",                       # J: R2 closing date

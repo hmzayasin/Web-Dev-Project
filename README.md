@@ -79,6 +79,19 @@ The demo uses session-backed CSRF tokens, including for JSON status updates. For
 - Windows needs the `tzdata` package for timezones; it is in `requirements.txt`, so run `pip install -r requirements.txt` again after pulling.
 - Use the helpers in `app/timeutil.py` (`utcnow()`, `local_today()`) and the `|local` template filter, e.g. `{{ application.created_at|local('%d %b %Y, %H:%M') }}`. Don't use `datetime.utcnow()` or `date.today()` directly.
 
+## Interviews, messages, reviewers and email
+- **Interview booking (F17, R7):** recruiters add interview times on a vacancy's **Interview calendar** (from the applicant list). Applicants at the Interview stage pick a free time from a month calendar on their dashboard, and can move or cancel it until `INTERVIEW_CANCEL_HOURS` (2) before it starts. A time can only be booked once (enforced in the database), and a rejected or withdrawn applicant's future time is freed automatically.
+- **Private messages (F18, R9):** each application has one conversation between the applicant and the employer's recruiters, linked from the dashboard and the applicant list. It becomes read-only when the application is closed.
+- **Reviewer assignment (F19):** recruiters ask reviewers to review applicants (**Assign reviewers** on the applicant list); reviewers see them under **Assigned**.
+- **Email (F21):** status changes, new applications, withdrawals, removed vacancies, interview bookings, messages, invites and password resets all send email. Emails are stored in the database first, and admins can read them on the **Outbox** page. To really send them, set these environment variables before `py run.py`, e.g. for Gmail with an app password:
+  ```powershell
+  $env:MAIL_SERVER = "smtp.gmail.com"; $env:MAIL_PORT = "587"
+  $env:MAIL_USERNAME = "you@gmail.com"; $env:MAIL_PASSWORD = "your-app-password"
+  $env:MAIL_FROM = "InRole <you@gmail.com>"
+  ```
+  Pending emails can also be sent with `flask --app run send-emails`.
+- **Forgot password:** the log-in page links to a reset form. Without a mail server, open the reset email from the admin Outbox page during a demo.
+
 ## Security rules every page follows
 - **Roles:** use `@role_required("recruiter", ...)` from `app/main.py` on any route that is limited to certain roles. It sends anonymous users to log in and returns 403 for the wrong role.
 - **CSRF:** every POST, PUT, PATCH and DELETE request is checked (`app/csrf.py`). In a form, add:
@@ -91,7 +104,11 @@ The demo uses session-backed CSRF tokens, including for JSON status updates. For
   ```
   In tests, use the `post()`, `login()` and `logout()` helpers from `tests/conftest.py`; they add the token for you.
 - **Log out** is POST-only. Use the button in the header, or `logout(client)` in tests.
-- **Private CVs (R8)** are stored in `private_uploads/`, outside the public `static` folder. `/private-cv/<id>` only serves a CV to its owner, an admin, or recruiters and reviewers of an employer the applicant has applied to.
+- **Private CVs (R8)** are stored in `private_uploads/`, outside the public `static` folder. `/private-cv/<id>` only serves the profile CV to its owner and admins. Employers get the CV sent with each application through `/applications/<id>/cv`.
+- **CV retention:** CVs sent with finished applications (rejected or withdrawn) are deleted `CV_RETENTION_DAYS` (180) days after they finished. This runs when the app starts, or by hand with `flask --app run purge-cvs`.
+- **Log-in limits:** after 5 failed log-ins for one email (or 20 from one network address) within 15 minutes, log-in is paused until the window passes (`app/login_guard.py`).
+- **Staff invites:** recruiters invite colleagues from the **Team** page. Invite links are signed, single use, expire after 7 days and can be cancelled; they only create recruiter or reviewer accounts for that employer.
+- **Account settings:** everyone can change their name and password from the **Account** page (click your name in the header). Applicants can delete their account, which withdraws active applications, deletes their CVs and anonymises the record.
 - **Passwords** are stored as salted hashes (Werkzeug), never as plain text.
 - **Secret key:** set the `SECRET_KEY` environment variable for any shared or deployed copy. The built-in key is for local demos only.
 

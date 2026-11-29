@@ -50,9 +50,12 @@ class Application(db.Model):
     applicant_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)
     status=db.Column(db.String(30),nullable=False,default="Submitted"); created_at=db.Column(db.DateTime,default=utcnow)
     cv_filename=db.Column(db.String(255))  # this application's own copy of the CV it was sent with (see app/cv_files.py)
+    cv_removed_at=db.Column(db.DateTime)   # set when the CV was deleted (retention rule or account deletion)
     @property
     def cv_file(self):
-        """The CV sent with this application (older/seeded applications fall back to the profile CV)."""
+        """The CV sent with this application (older/seeded applications fall back to the profile CV).
+        None once the CV has been removed, so nothing falls back to the profile CV after deletion."""
+        if self.cv_removed_at: return None
         return self.cv_filename or self.applicant.cv_filename
     vacancy=db.relationship("Vacancy",backref=db.backref("applications",lazy=True))
     applicant=db.relationship("User",backref=db.backref("applications",lazy=True))

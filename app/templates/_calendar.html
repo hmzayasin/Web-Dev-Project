@@ -1,0 +1,7 @@
+{# Month calendar used by the interview pages. Each day cell calls back into the page to draw its slots. #}
+{% macro month_calendar(weeks, by_day, month, today, prev_url, next_url) -%}
+<div class="cal"><div class="cal-head"><a href="{{ prev_url }}" aria-label="Previous month">←</a><b>{{ month.strftime('%B %Y') }}</b><a href="{{ next_url }}" aria-label="Next month">→</a></div>
+<div class="cal-scroll"><table class="cal-grid"><thead><tr>{% for d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<th>{{ d }}</th>{% endfor %}</tr></thead><tbody>
+{% for week in weeks %}<tr>{% for day in week %}<td class="{% if day.month != month.month %}other{% endif %}{% if day == today %} today{% endif %}"><span class="cal-day">{{ day.day }}</span>{% for slot in by_day.get(day, []) %}{{ caller(slot) }}{% endfor %}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div></div>
+{%- endmacro %}

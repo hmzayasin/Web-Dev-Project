@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block title %}Forgot password{% endblock %}{% block content %}<section class="auth-area"><div class="panel"><label>FORGOT PASSWORD</label><h1>Reset your password.</h1><p>Enter the email you use for InRole. If it belongs to an account, we'll email you a link to choose a new password.</p>
+<form method="post" class="form" data-once><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Email address<input name="email" type="email" required autocomplete="email"></label>
+<button class="btn">Send reset link →</button></form>
+<p><a href="{{ url_for('auth.login') }}">← Back to log in</a></p></div></section>{% endblock %}

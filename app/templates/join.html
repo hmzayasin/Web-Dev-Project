@@ -1,0 +1,8 @@
+{% extends 'base.html' %}{% block title %}Join your team{% endblock %}{% block content %}<section class="auth-area"><div class="panel">
+{% if error %}<label>INVITE</label><h1>This link can't be used.</h1><p>{{ error }}</p><a class="btn" href="{{ url_for('main.home') }}">Back to home →</a>
+{% else %}<label>YOU'VE BEEN INVITED</label><h1>Join {{ invite.employer.name }}.</h1><p>{{ invite.created_by.name }} invited you to InRole as a <b>{{ invite.role }}</b>.</p>
+<form method="post" class="form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Full name<input name="name" value="{{ form.get('name','') }}" maxlength="100" required autocomplete="name"></label>
+<label>Email<input name="email" type="email" value="{{ form.get('email','') }}" maxlength="150" required autocomplete="email" {% if invite.email %}readonly{% endif %}></label>
+<label>Password<input name="password" type="password" minlength="8" required autocomplete="new-password"><span class="field-note">At least 8 characters.</span></label>
+<button class="btn">Create account and join →</button></form>{% endif %}</div></section>{% endblock %}

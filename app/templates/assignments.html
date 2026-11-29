@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block title %}Assign reviewers · {{ vacancy.title }}{% endblock %}{% block content %}
+<section class="dashhead"><a href="{{ url_for('vacancies.applicants', vid=vacancy.id) }}">← Applicants</a><label>REVIEWERS</label><h1>{{ vacancy.title }}</h1><p>Ask reviewers in your organisation to review specific applicants. They get an email and see the applicant in their "Assigned" list.</p></section>
+<section class="section tight">
+{% if not reviewers %}<div class="notice">Your organisation has no reviewers yet. <a href="{{ url_for('team.team') }}">Invite one from the Team page</a>.</div>{% endif %}
+{% if applications %}<div class="tablewrap"><table class="table"><thead><tr><th>Applicant</th><th>Status</th><th>Reviewers</th><th>Assign</th></tr></thead><tbody>
+{% for a in applications %}<tr><td><b>{{ a.applicant.name }}</b><small>{{ a.applicant.email }}</small></td><td><span class="badge a-{{ a.status|lower|replace(' ','-') }}">{{ a.status }}</span></td>
+<td>{% for ra in a.reviewer_assignments %}<span class="chip">{{ ra.reviewer.name }}<form method="post" class="inline" action="{{ url_for('assignments.unassign', asid=ra.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link-btn" aria-label="Unassign {{ ra.reviewer.name }}">×</button></form></span>{% else %}<small>None yet</small>{% endfor %}</td>
+<td>{% if reviewers %}<form method="post" class="inline" action="{{ url_for('assignments.assign', aid=a.id) }}" data-once><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="reviewer_id" aria-label="Reviewer">{% for r in reviewers %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}</select> <button class="btn small">Assign</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="empty">No active applications for this vacancy.</p>{% endif %}
+</section>{% endblock %}

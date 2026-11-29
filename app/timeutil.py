@@ -60,6 +60,11 @@ def to_local(value):
     return value.astimezone(_tz)
 
 
+def local_to_utc(value):
+    """A naive wall-clock time typed in the application timezone -> naive UTC for storing."""
+    return value.replace(tzinfo=_tz).astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def format_local(value, fmt="%d %b %Y"):
     """Jinja filter: {{ application.created_at|local('%d %b %Y, %H:%M') }}"""
     return "" if value is None else to_local(value).strftime(fmt)
