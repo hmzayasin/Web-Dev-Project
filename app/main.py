@@ -8,7 +8,9 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app import db
 from app.application_rules import MAX_STATUS_NOTE_LENGTH, STATUS_TRANSITIONS, is_withdrawable, validate_status_change
+from app.apply_window import check_apply_window
 from app.csrf import csrf_protect
+from app.cv_files import copy_profile_cv, cv_exists, remove_cv, save_application_cv
 from app.models import Vacancy,User,Application,Employer,StatusEvent
 main_bp=Blueprint("main",__name__)
 def role_required(*roles):
@@ -79,36 +81,61 @@ def dashboard():
 def apply(vid):
     csrf_protect()
     vacancy = db.get_or_404(Vacancy, vid)
-    if vacancy.effective_status != "open" or vacancy.employer.status != "verified":
-        flash("This vacancy is not accepting applications.", "error")
+    # R2 with a grace period for requests delayed in transit (see app/apply_window.py)
+    accepted, arrived_late = check_apply_window(vacancy, current_user.id, request.form.get("apply_token"))
+    if not accepted:
+        flash("This vacancy is not accepting applications. The closing date has passed or it was closed.", "error")
         return redirect(url_for("main.vacancy_detail", vid=vid))
-
-    cv_filename = current_user.cv_filename
-    cv_path = Path(current_app.config["UPLOAD_FOLDER"]) / (cv_filename or "")
-    if not cv_filename or Path(cv_filename).name != cv_filename or not cv_path.is_file():
-        flash("Upload a CV to your profile before applying.", "error")
-        return redirect(url_for("main.profile"))
 
     existing = Application.query.filter_by(vacancy_id=vid, applicant_id=current_user.id).first()
     if existing:
         flash("You have already applied for this vacancy.", "error")
         return redirect(url_for("main.vacancy_detail", vid=vid))
 
-    application = Application(vacancy_id=vid, applicant_id=current_user.id)
+    # Which CV goes with this application: the profile CV, or a different one uploaded just for this job.
+    upload = request.files.get("cv")
+    has_upload = bool(upload and upload.filename)
+    choice = request.form.get("cv_choice") or ("upload" if has_upload else "profile")
+    if choice == "upload":
+        if not has_upload:
+            flash("Choose a CV file to upload, or send your profile CV instead.", "error")
+            return redirect(url_for("main.vacancy_detail", vid=vid))
+        try:
+            stored_cv = save_application_cv(upload, current_user.id)
+        except OSError:
+            current_app.logger.exception("Unable to save application CV for user %s", current_user.id)
+            flash("The CV could not be saved. Please try again.", "error")
+            return redirect(url_for("main.vacancy_detail", vid=vid))
+        if stored_cv is None:
+            flash("Upload a PDF, DOC or DOCX file.", "error")
+            return redirect(url_for("main.vacancy_detail", vid=vid))
+    else:
+        if not cv_exists(current_user.cv_filename):
+            flash("Upload a CV to your profile, or attach one to this application.", "error")
+            return redirect(url_for("main.profile"))
+        stored_cv = copy_profile_cv(current_user.cv_filename, current_user.id)
+
+    application = Application(vacancy_id=vid, applicant_id=current_user.id, cv_filename=stored_cv)
     db.session.add(application)
     db.session.flush()
+    note = ("Application submitted. It was started before the deadline and arrived during the grace period."
+            if arrived_late else "Application submitted.")
     db.session.add(StatusEvent(
         application_id=application.id, from_status=None, to_status="Submitted",
-        note="Application submitted.", created_by_id=current_user.id,
+        note=note, created_by_id=current_user.id,
     ))
     try:
         db.session.commit()
-    except IntegrityError:
+    except IntegrityError:          # R3: a resent request raced the first one
         db.session.rollback()
+        remove_cv(stored_cv)
         flash("You have already applied for this vacancy.", "error")
         return redirect(url_for("main.vacancy_detail", vid=vid))
 
-    flash("Your application has been submitted.", "success")
+    if arrived_late:
+        flash("Your application arrived just after the deadline, but you started it in time, so it has been accepted.", "success")
+    else:
+        flash("Your application has been submitted.", "success")
     return redirect(url_for("main.dashboard"))
 
 
@@ -172,19 +199,21 @@ def withdraw_application(aid):
 
 
 @main_bp.route("/applications/<int:aid>/cv")
-@role_required("recruiter", "reviewer", "admin")
+@login_required
 def application_cv(aid):
+    """The CV sent with one application: for the applicant, admins, and staff of that vacancy's employer (R8)."""
     application = db.get_or_404(Application, aid)
-    if current_user.role != "admin" and (
-            not current_user.employer_id or application.vacancy.employer_id != current_user.employer_id):
+    is_owner = current_user.id == application.applicant_id
+    is_staff = (current_user.role in ("recruiter", "reviewer") and current_user.employer_id
+                and application.vacancy.employer_id == current_user.employer_id)
+    if not (is_owner or is_staff or current_user.role == "admin"):
         abort(403)
-    filename = application.applicant.cv_filename
-    if not filename or Path(filename).name != filename:
+    filename = application.cv_file
+    if not cv_exists(filename):
         abort(404)
-    path = Path(current_app.config["UPLOAD_FOLDER"]) / filename
-    if not path.is_file():
-        abort(404)
-    return send_from_directory(current_app.config["UPLOAD_FOLDER"], filename, as_attachment=True)
+    response = send_from_directory(current_app.config["UPLOAD_FOLDER"], filename, as_attachment=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _reserve_cv_upload(user_id):
