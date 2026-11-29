@@ -114,6 +114,13 @@ def test_unverified_employer_cannot_publish(app, client):                       
     assert "QA Engineer" not in client.get("/jobs").get_data(as_text=True)
 
 
+def test_unverified_employer_can_save_draft(app, client):
+    login(client, "pending.recruiter@inrole.demo")
+    assert post(client, "/manage/vacancies/new", form()).status_code == 302
+    with app.app_context():
+        assert Vacancy.query.filter_by(title="QA Engineer").one().status == "draft"
+
+
 def test_invalid_form_is_rejected(client):
     login(client, "recruiter@inrole.demo")
     response = post(client, "/manage/vacancies/new", form(title="x", closing_date="not-a-date"))

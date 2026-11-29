@@ -24,12 +24,15 @@ vacancies_bp.before_request(csrf_protect)
 
 
 # ---- helpers ----------------------------------------------------------------
-def _own_or_403(vid):
+def _own_or_403(vid, *, require_verified=False):
     """R1: staff may only touch vacancies owned by their own employer (admin sees all)."""
     vacancy = db.get_or_404(Vacancy, vid)
     if current_user.role != "admin":
         if current_user.employer_id is None or vacancy.employer_id != current_user.employer_id:
             abort(403)
+    # #5: Require verification for applicant access; pending employers can still manage drafts.
+    if require_verified and current_user.role != "admin" and not _employer_verified():
+        abort(403)
     return vacancy
 
 
@@ -200,7 +203,7 @@ def change_status(vid):
 @vacancies_bp.route("/<int:vid>/applicants")
 @role_required("recruiter", "reviewer", "admin")
 def applicants(vid):
-    vacancy = _own_or_403(vid)
+    vacancy = _own_or_403(vid, require_verified=True)
     if vacancy.status == "removed" and current_user.role != "admin":
         abort(404)   # removed by moderation: hidden from staff everywhere, like the manage list
     status = rules.clean_choice(request.args.get("status", ""), rules.APPLICATION_STATUSES, "")

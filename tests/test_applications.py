@@ -194,3 +194,32 @@ def test_application_cv_download_is_scoped_to_vacancy_owner(app, client):
     logout(client)
     login(client, "admin@inrole.demo")
     assert client.get(f"/applications/{aid}/cv").data == b"private CV"
+
+
+def test_suspended_employer_staff_cannot_access_applications_or_cvs(app, client):
+    aid = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    vid = get_vacancy_id(app, "Graduate Software Developer")
+    with app.app_context():
+        employer_id = db.session.get(Vacancy, vid).employer_id
+
+    login(client, "admin@inrole.demo")
+    assert post(client, f"/moderation/employer/{employer_id}/suspend").status_code == 302
+
+    for email in ("recruiter@inrole.demo", "reviewer@inrole.demo"):
+        logout(client)
+        login(client, email)
+        assert client.get(f"/manage/vacancies/{vid}/applicants").status_code == 403
+        assert client.get(f"/applications/{aid}/cv").status_code == 403
+
+        if email == "recruiter@inrole.demo":
+            token = csrf(client)
+            response = client.post(
+                f"/applications/{aid}/status",
+                json={"status": "Under review", "note": ""},
+                headers={"X-CSRFToken": token},
+            )
+            assert response.status_code == 403
+
+    with app.app_context():
+        application = db.session.get(Application, aid)
+        assert application.status == "Submitted"

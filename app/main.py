@@ -147,6 +147,9 @@ def apply(vid):
 @role_required("recruiter")
 def update_application_status(aid):
     csrf_protect()
+    # #5: Unverified employers must not process applications.
+    if current_user.employer is None or current_user.employer.status != "verified":
+        abort(403)
     if not request.is_json:
         return jsonify(error="Send this update as a JSON request."), 415
     payload = request.get_json(silent=True)
@@ -210,6 +213,9 @@ def application_cv(aid):
     is_owner = current_user.id == application.applicant_id
     is_staff = (current_user.role in ("recruiter", "reviewer") and current_user.employer_id
                 and application.vacancy.employer_id == current_user.employer_id)
+    # #5: Employer verification gates staff only; applicants and admins retain access.
+    if is_staff and (current_user.employer is None or current_user.employer.status != "verified"):
+        abort(403)
     if not (is_owner or is_staff or current_user.role == "admin"):
         abort(403)
     filename = application.cv_file
