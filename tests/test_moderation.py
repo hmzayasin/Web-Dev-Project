@@ -3,7 +3,7 @@ import pytest
 from app import db
 from app.models import (
     Application, DecisionTemplate, Employer, ModerationAction, Report,
-    ReviewerFeedback, StatusEvent, Vacancy,
+    ReviewerFeedback, StatusEvent, User, Vacancy,
 )
 
 from .conftest import login, logout, post
@@ -31,34 +31,90 @@ def test_moderation_queue_highlights_selected_dismissed_tab(client):
     assert 'class="btn small" href="/moderation?status=dismissed" aria-current="page"' in html
 
 
+# F11 / #16 (S): Verify visible-vacancy reporting and open-report deduplication.
 def test_applicant_can_report_vacancy(app, client):
     vid = vacancy_id(app, "Graduate Software Developer")
     login(client, "applicant@inrole.demo")
     assert client.get(f"/jobs/{vid}/report").status_code == 200
-    response = post(client, f"/jobs/{vid}/report", {
+    report_data = {
         "reason": "Misleading information",
         "details": "The salary and role description do not match.",
-    })
+    }
+    response = post(client, f"/jobs/{vid}/report", report_data)
     assert response.status_code == 302
+    assert post(client, f"/jobs/{vid}/report", report_data).status_code == 302
     with app.app_context():
-        report = Report.query.filter_by(vacancy_id=vid).one()
+        reports = Report.query.filter_by(
+            reporter_id=User.query.filter_by(email="applicant@inrole.demo").one().id,
+            vacancy_id=vid,
+        ).all()
+        assert len(reports) == 1
+        report = reports[0]
         assert report.reason == "Misleading information"
         assert report.status == "open"
 
 
+def test_applicant_cannot_report_a_draft_vacancy(app, client):
+    vid = vacancy_id(app, "UX Research Assistant")
+    login(client, "applicant@inrole.demo")
+
+    assert client.get(f"/jobs/{vid}/report").status_code == 404
+    assert post(client, f"/jobs/{vid}/report", {
+        "reason": "Misleading information",
+        "details": "This draft is not publicly visible.",
+    }).status_code == 404
+    with app.app_context():
+        assert Report.query.filter_by(vacancy_id=vid).count() == 0
+
+
+def test_new_vacancy_report_is_allowed_after_previous_report_is_resolved(app, client):
+    vid = vacancy_id(app, "Graduate Software Developer")
+    report_data = {"reason": "Spam", "details": "Repeated advertising"}
+    login(client, "applicant@inrole.demo")
+    assert post(client, f"/jobs/{vid}/report", report_data).status_code == 302
+
+    logout(client)
+    login(client, "admin@inrole.demo")
+    with app.app_context():
+        report_id = Report.query.filter_by(vacancy_id=vid).one().id
+    assert post(client, f"/moderation/reports/{report_id}/resolve").status_code == 302
+
+    logout(client)
+    login(client, "applicant@inrole.demo")
+    assert post(client, f"/jobs/{vid}/report", report_data).status_code == 302
+    with app.app_context():
+        reports = Report.query.filter_by(vacancy_id=vid).order_by(Report.id).all()
+        assert [report.status for report in reports] == ["resolved", "open"]
+
+
+# F11 / #16 (S): Verify employer-report deduplication is separate from vacancy reports.
 def test_applicant_can_report_employer(app, client):
     login(client, "applicant@inrole.demo")
     with app.app_context():
         employer_id = Employer.query.filter_by(name="Northstar Technologies").one().id
-    response = post(client, f"/employers/{employer_id}/report", {
+    vid = vacancy_id(app, "Graduate Software Developer")
+    assert post(client, f"/jobs/{vid}/report", {
+        "reason": "Spam",
+        "details": "A report about this vacancy.",
+    }).status_code == 302
+    report_data = {
         "reason": "Scam or fraud",
         "details": "The employer requested payment.",
-    })
+    }
+    response = post(client, f"/employers/{employer_id}/report", report_data)
     assert response.status_code == 302
+    assert post(client, f"/employers/{employer_id}/report", report_data).status_code == 302
     with app.app_context():
-        assert Report.query.filter_by(employer_id=employer_id).one().reason == "Scam or fraud"
+        reports = Report.query.filter_by(
+            reporter_id=User.query.filter_by(email="applicant@inrole.demo").one().id,
+            vacancy_id=None,
+            employer_id=employer_id,
+        ).all()
+        assert len(reports) == 1
+        assert reports[0].reason == "Scam or fraud"
 
 
+# F12 / F13 (S): Verify admin vacancy moderation and application withdrawal on removal.
 def test_removed_vacancy_disappears_from_operational_views(app, client):
     vid = vacancy_id(app, "Graduate Software Developer")
     login(client, "admin@inrole.demo")
@@ -201,6 +257,7 @@ def test_unsuspend_restores_only_vacancies_hidden_by_suspension(app, client):
         assert manually_hidden.status_before_hidden == "open"
 
 
+# F15 (S): Verify feedback persistence and employer-scoped reviewer/recruiter access.
 def test_reviewer_feedback_is_scoped_to_owner_and_persisted(app, client):
     vid = vacancy_id(app, "Graduate Software Developer")
     login(client, "reviewer@inrole.demo")
@@ -257,6 +314,7 @@ def test_reviewer_feedback_is_scoped_to_owner_and_persisted(app, client):
     assert client.get(f"/applications/{aid}/feedback").status_code == 403
 
 
+# F11 / F16 (S): Verify report resolution and decision-template management.
 def test_admin_report_resolution_and_decision_template(app, client):
     vid = vacancy_id(app, "Graduate Software Developer")
     login(client, "applicant@inrole.demo")

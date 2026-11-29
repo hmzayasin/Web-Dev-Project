@@ -8,6 +8,7 @@ from app.models import User
 from .conftest import csrf, login
 
 
+# CV upload fix (S): Confirm a newer upload wins when requests overlap.
 def test_stale_cv_upload_cannot_replace_newer_generation(app):
     with app.app_context():
         user = User.query.filter_by(email="applicant@inrole.demo").one()
@@ -28,6 +29,7 @@ def test_stale_cv_upload_cannot_replace_newer_generation(app):
         assert user.cv_upload_version == newer_generation
 
 
+# CV upload fix (S): Confirm unique files are used and replaced files are cleaned up.
 def test_profile_uploads_use_unique_files_and_replace_active_cv(app, client):
     login(client, "applicant@inrole.demo")
 

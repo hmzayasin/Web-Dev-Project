@@ -17,6 +17,7 @@ REPORT_REASONS = ("Misleading information", "Discrimination", "Scam or fraud", "
 RECOMMENDATIONS = ("No recommendation", "Proceed", "Hold", "Reject")
 
 
+# F12 (S): Apply and record administrator moderation decisions.
 def apply_moderation(target_type, target_id, action_name, reason=""):
     if target_type == "vacancy":
         target = db.get_or_404(Vacancy, target_id)
@@ -29,6 +30,7 @@ def apply_moderation(target_type, target_id, action_name, reason=""):
                 target.hidden_by_employer_suspension = False
                 target.status = "hidden"
         elif action_name == "remove":
+            # F13 (S): Withdraw active applications and preserve their status history.
             target.status = "removed"
             target.status_before_hidden = None
             target.hidden_by_employer_suspension = False
@@ -160,8 +162,17 @@ def report_action(report_id, action_name):
 @moderation_bp.route("/jobs/<int:vid>/report", methods=["GET", "POST"])
 @role_required("applicant", "recruiter", "reviewer")
 def report_vacancy(vid):
+    # F11 / #16 (S): Restrict reports to visible vacancies and suppress duplicate open reports.
     vacancy = db.get_or_404(Vacancy, vid)
+    if vacancy.status not in ("open", "closed") or vacancy.employer.status != "verified":
+        abort(404)
     if request.method == "POST":
+        existing = Report.query.filter_by(
+            reporter_id=current_user.id, vacancy_id=vacancy.id, status="open"
+        ).first()
+        if existing:
+            flash("You already have an open report for this vacancy.", "error")
+            return redirect(url_for("moderation.report_vacancy", vid=vid))
         reason = request.form.get("reason", "")
         details = request.form.get("details", "").strip()
         if reason not in REPORT_REASONS:
@@ -183,8 +194,16 @@ def report_vacancy_alias(vid):
 @moderation_bp.route("/employers/<int:eid>/report", methods=["GET", "POST"])
 @role_required("applicant", "recruiter", "reviewer")
 def report_employer(eid):
+    # F11 / #16 (S): Suppress duplicate open reports for the same employer.
     employer = db.get_or_404(Employer, eid)
     if request.method == "POST":
+        existing = Report.query.filter_by(
+            reporter_id=current_user.id, employer_id=employer.id,
+            vacancy_id=None, status="open",
+        ).first()
+        if existing:
+            flash("You already have an open report for this employer.", "error")
+            return redirect(url_for("moderation.report_employer", eid=eid))
         reason = request.form.get("reason", "")
         details = request.form.get("details", "").strip()
         if reason not in REPORT_REASONS:
@@ -206,7 +225,7 @@ def report_employer_alias(eid):
 @moderation_bp.route("/applications/<int:aid>/feedback", methods=["GET", "POST"])
 @role_required("reviewer", "recruiter", "admin")
 def reviewer_feedback(aid):
-    # #6 (S): Same-employer recruiters can read feedback; only reviewers can submit it.
+    # F15 / #6 (S): Reviewers submit feedback; verified same-employer recruiters can read it.
     application = db.get_or_404(Application, aid)
     if current_user.role != "admin" and (
         current_user.employer_id != application.vacancy.employer_id
@@ -245,6 +264,7 @@ def reviewer_feedback_alias(aid):
 @moderation_bp.route("/moderation/templates", methods=["POST"])
 @role_required("admin")
 def create_template():
+    # F16 (S): Store reusable admin decision templates.
     name = request.form.get("name", "").strip()
     subject = request.form.get("subject", "").strip()
     body = request.form.get("body", "").strip()
@@ -260,6 +280,7 @@ def create_template():
 @moderation_bp.route("/moderation/templates/<int:tid>/delete", methods=["POST"])
 @role_required("admin")
 def delete_template(tid):
+    # F16 (S): Allow admins to remove obsolete decision templates.
     template = db.get_or_404(DecisionTemplate, tid)
     db.session.delete(template)
     db.session.commit()

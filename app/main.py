@@ -226,6 +226,7 @@ def application_cv(aid):
     return response
 
 
+# CV upload fix (S): Reserve an upload generation so stale uploads cannot replace newer ones.
 def _reserve_cv_upload(user_id):
     result = db.session.execute(
         update(User).where(User.id == user_id).values(
