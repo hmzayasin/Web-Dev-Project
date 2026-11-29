@@ -91,7 +91,11 @@ The demo uses session-backed CSRF tokens, including for JSON status updates. For
   ```
   In tests, use the `post()`, `login()` and `logout()` helpers from `tests/conftest.py`; they add the token for you.
 - **Log out** is POST-only. Use the button in the header, or `logout(client)` in tests.
-- **Private CVs (R8)** are stored in `private_uploads/`, outside the public `static` folder. `/private-cv/<id>` only serves a CV to its owner, an admin, or recruiters and reviewers of an employer the applicant has applied to.
+- **Private CVs (R8)** are stored in `private_uploads/`, outside the public `static` folder. `/private-cv/<id>` only serves the profile CV to its owner and admins. Employers get the CV sent with each application through `/applications/<id>/cv`.
+- **CV retention:** CVs sent with finished applications (rejected or withdrawn) are deleted `CV_RETENTION_DAYS` (180) days after they finished. This runs when the app starts, or by hand with `flask --app run purge-cvs`.
+- **Log-in limits:** after 5 failed log-ins for one email (or 20 from one network address) within 15 minutes, log-in is paused until the window passes (`app/login_guard.py`).
+- **Staff invites:** recruiters invite colleagues from the **Team** page. Invite links are signed, single use, expire after 7 days and can be cancelled; they only create recruiter or reviewer accounts for that employer.
+- **Account settings:** everyone can change their name and password from the **Account** page (click your name in the header). Applicants can delete their account, which withdraws active applications, deletes their CVs and anonymises the record.
 - **Passwords** are stored as salted hashes (Werkzeug), never as plain text.
 - **Secret key:** set the `SECRET_KEY` environment variable for any shared or deployed copy. The built-in key is for local demos only.
 

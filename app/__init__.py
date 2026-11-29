@@ -22,11 +22,15 @@ def create_app(test_config=None):
     from app.moderation import moderation_bp
     from app.saved import saved_bp, init_saved
     from app.apply_window import init_apply_window
+    from app.team import team_bp
+    from app.account import account_bp
+    from app.retention import init_retention, purge_expired_cvs
     from app import timeutil
     app.register_blueprint(main_bp); app.register_blueprint(auth_bp); app.register_blueprint(vacancies_bp)
     app.register_blueprint(moderation_bp)
     app.register_blueprint(saved_bp); init_saved(app)
     init_apply_window(app)
+    app.register_blueprint(team_bp); app.register_blueprint(account_bp); init_retention(app)
     if not timeutil.configure(app.config.get("APP_TIMEZONE", timeutil.DEFAULT_TIMEZONE)):
         app.logger.warning("Unknown APP_TIMEZONE %r (on Windows run: pip install tzdata). Using UTC.",
                            app.config.get("APP_TIMEZONE"))
@@ -53,4 +57,5 @@ def create_app(test_config=None):
             db.session.commit()
         from app.seed_vacancies import seed_vacancies
         seed_vacancies()
+        purge_expired_cvs()          # CV retention rule (app/retention.py)
     return app

@@ -12,6 +12,7 @@ from flask import Blueprint, flash, redirect, render_template, request, session,
 from flask_login import current_user, login_required, login_user, logout_user
 
 from app import db
+from app.login_guard import clear_failures, minutes_locked, record_failure
 from app.models import Employer, User
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
@@ -38,29 +39,47 @@ def login():
     if current_user.is_authenticated:
         return redirect(url_for("main.dashboard"))
     if request.method == "POST":
-        user = User.query.filter_by(email=request.form.get("email", "").strip().lower()).first()
+        email = request.form.get("email", "").strip().lower()
+        ip = request.remote_addr or "unknown"
+        wait = minutes_locked(email, ip)                    # checked BEFORE the password (see login_guard.py)
+        if wait:
+            flash(f"Too many failed log-in attempts. Please wait {wait} minute{'s' if wait != 1 else ''} and try again.", "error")
+            return render_template("login.html", email=email), 429
+        user = User.query.filter_by(email=email).first()
         if user and user.check_password(request.form.get("password", "")):
+            clear_failures(email)
             login_user(user)
             _fresh_session_token()
             flash("Welcome back.", "success")
             return redirect(_safe_next(request.args.get("next")) or url_for("main.dashboard"))
+        record_failure(email, ip)
         flash("Email or password was incorrect.", "error")
-        return render_template("login.html", email=request.form.get("email", "")), 401
+        return render_template("login.html", email=email), 401
     return render_template("login.html", email="")
 
 
-def _validate_signup(form):
+MIN_PASSWORD = 8
+
+
+def validate_person(form):
+    """Name, email and password checks shared by sign-up and staff invites."""
     errors = []
     name, email = form.get("name", "").strip(), form.get("email", "").strip().lower()
-    password, role = form.get("password", ""), form.get("role", "applicant")
-    organisation = form.get("organisation", "").strip()
     if not name or len(name) > LIMITS["name"]:
         errors.append("Enter your full name (up to 100 characters).")
     local, _, domain = email.partition("@")
     if not local or "." not in domain or " " in email or len(email) > LIMITS["email"]:
         errors.append("Enter a valid email address.")
-    if len(password) < 8:
-        errors.append("Choose a password of at least 8 characters.")
+    if len(form.get("password", "")) < MIN_PASSWORD:
+        errors.append(f"Choose a password of at least {MIN_PASSWORD} characters.")
+    return errors
+
+
+def _validate_signup(form):
+    errors = validate_person(form)
+    email = form.get("email", "").strip().lower()
+    role = form.get("role", "applicant")
+    organisation = form.get("organisation", "").strip()
     if role not in SIGNUP_ROLES:
         errors.append("Choose whether you are joining as an applicant or a recruiter.")
     if role == "recruiter" and not (2 <= len(organisation) <= LIMITS["organisation"]):

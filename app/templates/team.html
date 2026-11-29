@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% block title %}Team{% endblock %}{% block content %}
+<section class="dashhead"><label>EMPLOYER TEAM</label><h1>{{ employer.name }}</h1><p>Invite colleagues to review applicants or manage vacancies with you. Only people you invite can join this organisation.</p></section>
+<section class="section tight">
+<h2>Members</h2>
+<div class="tablewrap"><table class="table"><thead><tr><th>Name</th><th>Role</th><th></th></tr></thead><tbody>
+{% for m in members %}<tr><td><b>{{ m.name }}</b><small>{{ m.email }}</small></td><td><span class="badge">{{ m.role|title }}</span></td>
+<td class="row-actions">{% if m.id != current_user.id %}<form method="post" class="inline" action="{{ url_for('team.remove_member', uid=m.id) }}" data-once><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link-btn">Remove access</button></form>{% else %}<small>You</small>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+
+<h2>Invite a colleague</h2>
+{% if employer.status == 'suspended' %}<div class="notice">Your organisation is suspended, so it can't add staff.</div>
+{% else %}<form class="toolbar" method="post" action="{{ url_for('team.create_invite') }}" data-once><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<select name="role" aria-label="Role">{% for r in roles %}<option value="{{ r }}">{{ r|title }}</option>{% endfor %}</select>
+<input name="email" type="email" placeholder="Their email (optional)" aria-label="Colleague's email">
+<button class="btn small">Create invite link</button></form>
+<p class="hint">Reviewers can read applicants and add feedback but can't change vacancies or statuses. Links work once and expire after {{ valid_days }} days. If you enter an email, only that email can use the link.</p>{% endif %}
+
+{% if invites %}<h2>Invites</h2>
+<div class="tablewrap"><table class="table"><thead><tr><th>For</th><th>Status</th><th>Link</th><th></th></tr></thead><tbody>
+{% for i in invites %}<tr><td><b>{{ i.role|title }}</b><small>{{ i.email or 'Anyone with the link' }} · created {{ i.created_at|local('%d %b %Y') }}</small></td>
+<td><span class="badge {{ 's-open' if i.state=='pending' else 's-draft' }}">{{ i.state|title }}</span>{% if i.state=='pending' %}<small>expires {{ i.expires_at|local('%d %b %Y, %H:%M') }}</small>{% endif %}</td>
+<td>{% if i.id in links %}<input class="invite-link" readonly value="{{ links[i.id] }}" onclick="this.select()" aria-label="Invite link">{% else %}—{% endif %}</td>
+<td class="row-actions">{% if i.state=='pending' %}<form method="post" class="inline" action="{{ url_for('team.revoke_invite', iid=i.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link-btn">Cancel</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+</section>{% endblock %}
