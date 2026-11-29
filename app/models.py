@@ -48,6 +48,11 @@ class Application(db.Model):
     vacancy_id=db.Column(db.Integer,db.ForeignKey("vacancy.id"),nullable=False)
     applicant_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)
     status=db.Column(db.String(30),nullable=False,default="Submitted"); created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    cv_filename=db.Column(db.String(255))  # this application's own copy of the CV it was sent with (see app/cv_files.py)
+    @property
+    def cv_file(self):
+        """The CV sent with this application (older/seeded applications fall back to the profile CV)."""
+        return self.cv_filename or self.applicant.cv_filename
     vacancy=db.relationship("Vacancy",backref=db.backref("applications",lazy=True))
     applicant=db.relationship("User",backref=db.backref("applications",lazy=True))
 
