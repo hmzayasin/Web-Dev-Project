@@ -47,6 +47,7 @@ Remove-Item instance\inrole.db
 - Four role-specific dashboards and role-restricted applicant profile.
 - Applicant CV upload (PDF, DOC or DOCX; 5 MB max) into `private_uploads/`, outside public static files.
 - CV-backed applications with duplicate and vacancy-closing validation, applicant status timelines, recruiter status updates, and applicant withdrawal.
+- A withdrawn application may be reopened and submitted again while the vacancy is still accepting applications.
 - Application and status-event records alongside the SQLite User, Employer, Vacancy and Application models.
 
 ## Moderation status behavior

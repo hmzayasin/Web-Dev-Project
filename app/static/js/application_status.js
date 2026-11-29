@@ -1,3 +1,13 @@
+document.addEventListener('change', event => {
+    const template = event.target;
+    if (!template.matches('[name="template_id"]')) return;
+    const form = template.closest('[data-status-update]');
+    const option = template.options[template.selectedIndex];
+    if (form && option && option.dataset.body) {
+        form.elements.note.value = option.dataset.body;
+    }
+});
+
 document.addEventListener('submit', async event => {
     const form = event.target;
     if (!form.matches('[data-status-update]')) return;
@@ -6,6 +16,7 @@ document.addEventListener('submit', async event => {
     const button = form.querySelector('button[type="submit"]');
     const message = form.querySelector('.status-message');
     const token = form.elements.csrf_token.value;
+    const observedStatus = form.elements.observed_status.value;
     button.disabled = true;
     message.textContent = 'Saving...';
 
@@ -19,6 +30,7 @@ document.addEventListener('submit', async event => {
             body: JSON.stringify({
                 status: form.elements.status.value,
                 note: form.elements.note.value,
+                observed_status: observedStatus,
                 csrf_token: token
             })
         });

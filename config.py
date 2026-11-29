@@ -3,6 +3,11 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY", "inrole-demo-change-this-key")
+    SESSION_COOKIE_SAMESITE = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
+    SESSION_COOKIE_SECURE = os.environ.get(
+        "SESSION_COOKIE_SECURE",
+        "1" if os.environ.get("FLASK_ENV") == "production" or os.environ.get("APP_ENV") == "production" else "0",
+    ).lower() in ("1", "true", "yes", "on")
     SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL", f"sqlite:///{BASE/'instance'/'inrole.db'}")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     MAX_CONTENT_LENGTH = 5 * 1024 * 1024

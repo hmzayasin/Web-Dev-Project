@@ -16,7 +16,7 @@ from app.application_rules import STATUS_TRANSITIONS
 from app import vacancy_rules as rules
 from app.csrf import csrf_protect
 from app.main import role_required
-from app.models import Application, ReviewerFeedback, User, Vacancy
+from app.models import Application, DecisionTemplate, ReviewerFeedback, User, Vacancy
 from app.timeutil import local_today
 
 vacancies_bp = Blueprint("vacancies", __name__, url_prefix="/manage/vacancies")
@@ -253,4 +253,5 @@ def applicants(vid):
         status=status, sort=sort, q=term, stages=rules.APPLICATION_STATUSES, sorts=rules.SORTS,
         can_edit=current_user.role == "recruiter", status_transitions=STATUS_TRANSITIONS,
         latest_recommendations=latest_recommendations,
+        decision_templates=DecisionTemplate.query.order_by(DecisionTemplate.name).all(),
     )

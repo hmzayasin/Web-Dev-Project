@@ -158,6 +158,43 @@ def test_applicant_can_withdraw_and_dashboard_shows_timeline(app, client):
         assert (event.from_status, event.to_status) == ("Submitted", "Withdrawn")
 
 
+def test_applicant_can_reapply_after_withdrawing(app, client):
+    aid = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    vid = get_vacancy_id(app, "Graduate Software Developer")
+    login(client, "candidate01@inrole.demo")
+    post(client, f"/applications/{aid}/withdraw", {"note": "Changing role."})
+    upload_cv(client)
+
+    response = post(client, f"/jobs/{vid}/apply")
+    assert response.status_code == 302
+    with app.app_context():
+        application = db.session.get(Application, aid)
+        assert application.status == "Submitted"
+        event = StatusEvent.query.filter_by(application_id=aid).order_by(StatusEvent.id.desc()).first()
+        assert (event.from_status, event.to_status) == ("Withdrawn", "Submitted")
+
+
+def test_stale_status_update_returns_conflict_without_changing_status(app, client):
+    aid = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    login(client, "recruiter@inrole.demo")
+    token = csrf(client)
+
+    response = client.post(
+        f"/applications/{aid}/status",
+        json={
+            "status": "Under review",
+            "note": "",
+            "observed_status": "Shortlisted",
+            "csrf_token": token,
+        },
+        headers={"X-CSRFToken": token},
+    )
+    assert response.status_code == 409
+    assert "Reload" in response.json["error"]
+    with app.app_context():
+        assert db.session.get(Application, aid).status == "Submitted"
+
+
 def test_dashboard_shows_seeded_status_without_event_history(client):
     login(client, "applicant@inrole.demo")
     response = client.get("/dashboard")

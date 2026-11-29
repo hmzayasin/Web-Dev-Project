@@ -92,7 +92,7 @@ def apply(vid):
         return redirect(url_for("main.vacancy_detail", vid=vid))
 
     existing = Application.query.filter_by(vacancy_id=vid, applicant_id=current_user.id).first()
-    if existing:
+    if existing and existing.status != "Withdrawn":
         flash("You have already applied for this vacancy.", "error")
         return redirect(url_for("main.vacancy_detail", vid=vid))
 
@@ -119,15 +119,29 @@ def apply(vid):
             return redirect(url_for("main.profile"))
         stored_cv = copy_profile_cv(current_user.cv_filename, current_user.id)
 
-    application = Application(vacancy_id=vid, applicant_id=current_user.id, cv_filename=stored_cv)
-    db.session.add(application)
-    db.session.flush()
-    note = ("Application submitted. It was started before the deadline and arrived during the grace period."
-            if arrived_late else "Application submitted.")
-    db.session.add(StatusEvent(
-        application_id=application.id, from_status=None, to_status="Submitted",
-        note=note, created_by_id=current_user.id,
-    ))
+    if existing:
+        application = existing
+        previous_status = application.status
+        application.status = "Submitted"
+        application.cv_filename = stored_cv
+        application.cv_removed_at = None
+        db.session.flush()
+        note = ("Application reopened and submitted. It was started before the deadline and arrived during the grace period."
+                if arrived_late else "Application reopened and submitted.")
+        db.session.add(StatusEvent(
+            application_id=application.id, from_status=previous_status, to_status="Submitted",
+            note=note, created_by_id=current_user.id,
+        ))
+    else:
+        application = Application(vacancy_id=vid, applicant_id=current_user.id, cv_filename=stored_cv)
+        db.session.add(application)
+        db.session.flush()
+        note = ("Application submitted. It was started before the deadline and arrived during the grace period."
+                if arrived_late else "Application submitted.")
+        db.session.add(StatusEvent(
+            application_id=application.id, from_status=None, to_status="Submitted",
+            note=note, created_by_id=current_user.id,
+        ))
     try:
         db.session.commit()
     except IntegrityError:          # R3: a resent request raced the first one
@@ -159,6 +173,17 @@ def update_application_status(aid):
     application = db.get_or_404(Application, aid)
     if not current_user.employer_id or application.vacancy.employer_id != current_user.employer_id:
         abort(403)
+
+    observed_status = (
+        payload.get("expected_status")
+        or payload.get("observed_status")
+        or payload.get("version")
+    )
+    if observed_status is not None and observed_status != application.status:
+        return jsonify(
+            error="This application changed since you opened it. Reload the page and try again.",
+            current_status=application.status,
+        ), 409
 
     next_status = payload.get("status")
     note = payload.get("note", "")
