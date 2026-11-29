@@ -24,7 +24,7 @@ def get_vacancy_id(app, title):
 def upload_cv(client):
     return client.post(
         "/profile",
-        data={"cv": (BytesIO(b"candidate CV"), "candidate.pdf"), "csrf_token": csrf(client)},
+        data={"cv": (BytesIO(b"%PDF-1.4 candidate CV"), "candidate.pdf"), "csrf_token": csrf(client)},
         content_type="multipart/form-data",
     )
 

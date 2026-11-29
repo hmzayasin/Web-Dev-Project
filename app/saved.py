@@ -17,6 +17,7 @@ from app import db
 from app.auth import _safe_next
 from app.main import role_required
 from app.models import Application, Vacancy
+from app.timeutil import utcnow
 
 
 class SavedVacancy(db.Model):
@@ -25,7 +26,7 @@ class SavedVacancy(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
     vacancy_id = db.Column(db.Integer, db.ForeignKey("vacancy.id"), nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
     vacancy = db.relationship("Vacancy")
 
 

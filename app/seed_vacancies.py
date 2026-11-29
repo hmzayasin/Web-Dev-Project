@@ -14,6 +14,7 @@ from werkzeug.security import generate_password_hash
 
 from app import db
 from app.models import Application, Employer, User, Vacancy
+from app.timeutil import local_today, utcnow
 
 MARKER_EMAIL = "candidate01@inrole.demo"
 NAMES = ["Aoife Murphy", "Liam Chen", "Sofia Rossi", "Noah Patel", "Emma Walsh", "Oliver Byrne",
@@ -29,7 +30,7 @@ def seed_vacancies():
     north = Employer.query.filter_by(name="Northstar Technologies").first()
     if north is None:
         return
-    today, now = date.today(), datetime.utcnow()
+    today, now = local_today(), utcnow()
     password_hash = generate_password_hash("InRole123!")  # hash once, not once per demo user
 
     # closing dates for the three starter vacancies

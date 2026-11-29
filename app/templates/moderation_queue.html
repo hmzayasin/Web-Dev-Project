@@ -18,7 +18,7 @@
     <div>
       <b>{{ report.reason }}</b>
       <p>{% if report.vacancy %}Vacancy: {{ report.vacancy.title }}{% elif report.employer %}Employer: {{ report.employer.name }}{% endif %}</p>
-      <small>Reported by {{ report.reporter.name }} · {{ report.created_at.strftime('%d %b %Y') }}</small>
+      <small>Reported by {{ report.reporter.name }} · {{ report.created_at|local('%d %b %Y') }}</small>
       {% if report.details %}<p>{{ report.details }}</p>{% endif %}
     </div>
     {% if report.status=='open' %}

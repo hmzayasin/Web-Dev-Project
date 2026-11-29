@@ -9,6 +9,8 @@ rule can be unit-tested on its own and read in one place:
 """
 from datetime import date, datetime
 
+from app.timeutil import local_today
+
 # ---- vacancy statuses -------------------------------------------------------
 DRAFT, OPEN, CLOSED = "draft", "open", "closed"
 # "hidden" and "removed" are set by admin moderation (S's slice), never by recruiters.
@@ -35,7 +37,7 @@ def parse_date(text):
 
 def effective_status(status, closing_date, today=None):
     """R2: an 'open' vacancy whose closing date has passed is treated as closed."""
-    today = today or date.today()
+    today = today or local_today()
     if status == OPEN and closing_date is not None and closing_date < today:
         return CLOSED
     return status
@@ -43,7 +45,7 @@ def effective_status(status, closing_date, today=None):
 
 def validate_vacancy(form, *, require_future, today=None):
     """Check the create/edit form. Returns (clean_values, list_of_error_messages)."""
-    today = today or date.today()
+    today = today or local_today()
     errors = []
     clean = {
         "title": (form.get("title") or "").strip(),
@@ -82,7 +84,7 @@ def transition(status, action, *, employer_verified, closing_date,
     closed --reopen-->    open      (same checks as publish)
     open   --unpublish--> draft     (only while nobody has applied)
     """
-    today = today or date.today()
+    today = today or local_today()
     if action in ("publish", "reopen"):
         needed = DRAFT if action == "publish" else CLOSED
         if status != needed:

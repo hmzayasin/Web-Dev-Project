@@ -1,5 +1,8 @@
 /* F5: live filtering on /jobs. Progressive enhancement: without JavaScript the
-   form still works because it submits to the server (main.jobs). */
+   form still works because it submits to the server (main.jobs).
+   The server paginates results. On a single page everything is filtered live. When there
+   are several pages, typing still filters the current page instantly, but the drop-downs
+   and the Search button ask the server so ALL pages are searched. */
 (function () {
   var form = document.getElementById('job-filters');
   var list = document.getElementById('job-list');
@@ -7,6 +10,8 @@
 
   var cards = Array.prototype.slice.call(list.querySelectorAll('.job'));
   var count = document.getElementById('job-count');
+  var serverText = count.textContent;
+  var pages = parseInt(list.getAttribute('data-pages') || '1', 10);
   var empty = document.getElementById('job-empty');
   var q = form.elements['q'], loc = form.elements['location'],
       type = form.elements['type'], sort = form.elements['sort'];
@@ -42,7 +47,11 @@
       if (ok) shown++;
       list.appendChild(card);
     });
-    count.textContent = shown + (shown === 1 ? ' opportunity' : ' opportunities');
+    var unchanged = norm(q.value) === (list.getAttribute('data-q') || '') && l === (list.getAttribute('data-location') || '') &&
+                    t === (list.getAttribute('data-type') || '');
+    if (unchanged) count.textContent = serverText;            // what the server found across all pages
+    else if (pages > 1) count.textContent = shown + ' on this page. Press Search to search every page';
+    else count.textContent = shown + (shown === 1 ? ' opportunity' : ' opportunities');
     empty.hidden = shown !== 0;
 
     // keep the address bar shareable / refresh-safe
@@ -51,13 +60,19 @@
     if (loc.value) params.push('location=' + encodeURIComponent(loc.value));
     if (type.value) params.push('type=' + encodeURIComponent(type.value));
     if (sort.value !== 'newest') params.push('sort=' + encodeURIComponent(sort.value));
-    if (window.history && history.replaceState) {
+    if (pages === 1 && window.history && history.replaceState) {   // with pages, the server's URL (incl. ?page=) stays
       history.replaceState(null, '', location.pathname + (params.length ? '?' + params.join('&') : ''));
     }
   }
 
-  form.addEventListener('submit', function (e) { e.preventDefault(); apply(); });
-  q.addEventListener('input', apply);
-  [loc, type, sort].forEach(function (el) { el.addEventListener('change', apply); });
+  if (pages > 1) {
+    // several pages: let Search and the drop-downs go to the server so every page is searched
+    q.addEventListener('input', apply);
+    [loc, type, sort].forEach(function (el) { el.addEventListener('change', function () { form.submit(); }); });
+  } else {
+    form.addEventListener('submit', function (e) { e.preventDefault(); apply(); });
+    q.addEventListener('input', apply);
+    [loc, type, sort].forEach(function (el) { el.addEventListener('change', apply); });
+  }
   apply();
 })();

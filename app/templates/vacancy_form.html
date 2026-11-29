@@ -5,7 +5,7 @@
 <label>Job title<input name="title" value="{{ form.get('title','') }}" maxlength="140" required></label>
 <div class="two"><label>Location<input name="location" value="{{ form.get('location','') }}" maxlength="120" required placeholder="e.g. Dublin / Hybrid"></label>
 <label>Job type<select name="job_type">{% for t in job_types %}<option value="{{ t }}" {% if form.get('job_type')==t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label></div>
-<label>Closing date <small>(required to publish; applications stop after this day)</small><input type="date" name="closing_date" value="{{ form.get('closing_date','') }}"></label>
+<label>Closing date <small>(required to publish; applications close at 23:59 {{ app_timezone() }} time on this day)</small><input type="date" name="closing_date" value="{{ form.get('closing_date','') }}"></label>
 <label>Description<textarea name="description" rows="9" maxlength="5000" required>{{ form.get('description','') }}</textarea></label>
 <div class="actions-row"><button class="btn outline" name="action" value="save">{{ 'Save draft' if mode=='new' or vacancy.status=='draft' else 'Save changes' }}</button>{% if mode=='new' or vacancy.status=='draft' %}<button class="btn" name="action" value="publish">Save &amp; publish</button>{% endif %}</div></form>
 <p class="hint">Publishing needs a verified organisation and a closing date of today or later.</p></div></section>{% endblock %}

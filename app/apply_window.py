@@ -21,17 +21,19 @@ from flask import current_app
 from flask_login import current_user
 from itsdangerous import BadSignature, URLSafeSerializer
 
+from app.timeutil import local_now
+
 GRACE = timedelta(minutes=15)
 _SALT = "inrole-apply-intent"
 
 
 def now():
-    """Server time. Kept as a function so tests can replace it."""
-    return datetime.now()
+    """Current time in the application timezone (APP_TIMEZONE). A function so tests can replace it."""
+    return local_now()
 
 
 def deadline_of(closing_date):
-    """The closing date is inclusive: applications close at midnight at the END of that day."""
+    """The closing date is inclusive: applications close at midnight at the END of that day (app timezone)."""
     return datetime.combine(closing_date + timedelta(days=1), time.min)
 
 
@@ -41,7 +43,8 @@ def _serializer():
 
 def make_apply_token(vacancy_id, user_id, issued_at=None):
     issued_at = issued_at or now()
-    return _serializer().dumps({"v": vacancy_id, "u": user_id, "t": issued_at.timestamp()})
+    # store the wall-clock time in the app timezone, so the server's own timezone never matters
+    return _serializer().dumps({"v": vacancy_id, "u": user_id, "t": issued_at.isoformat()})
 
 
 def read_apply_token(token):
@@ -66,7 +69,7 @@ def check_apply_window(vacancy, user_id, token, at=None):
     if not data or data.get("v") != vacancy.id or data.get("u") != user_id:
         return False, False
     try:
-        issued = datetime.fromtimestamp(float(data["t"]))
+        issued = datetime.fromisoformat(data["t"])
     except (KeyError, TypeError, ValueError, OverflowError):
         return False, False
     if issued < deadline and at - deadline <= GRACE:
