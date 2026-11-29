@@ -16,7 +16,7 @@ from app.application_rules import STATUS_TRANSITIONS
 from app import vacancy_rules as rules
 from app.csrf import csrf_protect
 from app.main import role_required
-from app.models import Application, User, Vacancy
+from app.models import Application, ReviewerFeedback, User, Vacancy
 from app.timeutil import local_today
 
 vacancies_bp = Blueprint("vacancies", __name__, url_prefix="/manage/vacancies")
@@ -238,8 +238,19 @@ def applicants(vid):
         query = query.order_by(Application.created_at.desc())
 
     pagination = query.paginate(page=page, per_page=rules.PAGE_SIZE, error_out=False)
+    # #6: Select the newest recommendation for each applicant shown on this page.
+    latest_recommendations = {}
+    if pagination.items:
+        feedback_rows = (ReviewerFeedback.query
+                         .filter(ReviewerFeedback.application_id.in_(
+                             [application.id for application in pagination.items]))
+                         .order_by(ReviewerFeedback.created_at.desc(), ReviewerFeedback.id.desc())
+                         .all())
+        for feedback in feedback_rows:
+            latest_recommendations.setdefault(feedback.application_id, feedback.recommendation)
     return render_template(
         "applicants.html", vacancy=vacancy, pagination=pagination, counts=counts, total=total,
         status=status, sort=sort, q=term, stages=rules.APPLICATION_STATUSES, sorts=rules.SORTS,
         can_edit=current_user.role == "recruiter", status_transitions=STATUS_TRANSITIONS,
+        latest_recommendations=latest_recommendations,
     )

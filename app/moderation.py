@@ -187,12 +187,19 @@ def report_employer_alias(eid):
 
 
 @moderation_bp.route("/applications/<int:aid>/feedback", methods=["GET", "POST"])
-@role_required("reviewer", "admin")
+@role_required("reviewer", "recruiter", "admin")
 def reviewer_feedback(aid):
+    # #6: Same-employer recruiters can read feedback; only reviewers can submit it.
     application = db.get_or_404(Application, aid)
-    if current_user.role == "reviewer" and current_user.employer_id != application.vacancy.employer_id:
+    if current_user.role != "admin" and (
+        current_user.employer_id != application.vacancy.employer_id
+        or current_user.employer is None
+        or current_user.employer.status != "verified"
+    ):
         abort(403)
     if request.method == "POST":
+        if current_user.role != "reviewer":
+            abort(403)
         comments = request.form.get("comments", "").strip()
         recommendation = request.form.get("recommendation", "No recommendation")
         if len(comments) < 3:
@@ -213,7 +220,7 @@ def reviewer_feedback(aid):
                            feedback=feedback, recommendations=RECOMMENDATIONS)
 
 @moderation_bp.route("/review/<int:aid>", methods=["GET", "POST"])
-@role_required("reviewer", "admin")
+@role_required("reviewer", "recruiter", "admin")
 def reviewer_feedback_alias(aid):
     return reviewer_feedback(aid)
 

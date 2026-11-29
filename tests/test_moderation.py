@@ -124,9 +124,45 @@ def test_reviewer_feedback_is_scoped_to_owner_and_persisted(app, client):
         "comments": "Strong relevant experience and clear examples.",
         "recommendation": "Proceed",
     }).status_code == 302
+    assert post(client, f"/applications/{aid}/feedback", {
+        "comments": "A later review recommends a hold.",
+        "recommendation": "Hold",
+    }).status_code == 302
     with app.app_context():
-        feedback = ReviewerFeedback.query.filter_by(application_id=aid).one()
-        assert feedback.recommendation == "Proceed"
+        feedback = (ReviewerFeedback.query.filter_by(application_id=aid)
+                    .order_by(ReviewerFeedback.id.desc()).first())
+        assert feedback.recommendation == "Hold"
+
+    logout(client)
+    login(client, "recruiter@inrole.demo")
+    response = client.get(f"/applications/{aid}/feedback")
+    assert response.status_code == 200
+    assert b"Strong relevant experience" in response.data
+    assert b"Save feedback" not in response.data
+    assert post(client, f"/applications/{aid}/feedback", {
+        "comments": "Recruiter should not create reviewer feedback.",
+        "recommendation": "Hold",
+    }).status_code == 403
+
+    applicants = client.get(f"/manage/vacancies/{vid}/applicants")
+    assert b"Hold" in applicants.data
+    assert b"Proceed" not in applicants.data
+    assert b"Latest recommendation" in applicants.data
+
+    logout(client)
+    with app.app_context():
+        Employer.query.filter_by(name="Harbour Digital").one().status = "verified"
+        db.session.commit()
+    login(client, "pending.recruiter@inrole.demo")
+    assert client.get(f"/applications/{aid}/feedback").status_code == 403
+
+    logout(client)
+    login(client, "admin@inrole.demo")
+    assert client.get(f"/applications/{aid}/feedback").status_code == 200
+    assert post(client, f"/applications/{aid}/feedback", {
+        "comments": "Only reviewers should create feedback.",
+        "recommendation": "Hold",
+    }).status_code == 403
 
     logout(client)
     login(client, "applicant@inrole.demo")

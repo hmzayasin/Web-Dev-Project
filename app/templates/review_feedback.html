@@ -8,6 +8,7 @@
   <p>{{ application.vacancy.title }}</p>
 </section>
 <section class="section tight feedback-section">
+  {% if current_user.role == 'reviewer' %}
   <form method="post" class="panel feedback-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="feedback-field">
@@ -22,6 +23,7 @@
     </div>
     <div><button class="btn" type="submit">Save feedback</button></div>
   </form>
+  {% endif %}
   <h2>Previous feedback</h2>
   {% for item in feedback %}
   <div class="listrow"><div><b>{{ item.recommendation }}</b><p>{{ item.comments }}</p><small>{{ item.reviewer.name }} · {{ item.created_at|local('%d %b %Y') }}</small></div></div>
