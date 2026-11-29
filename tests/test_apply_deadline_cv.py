@@ -164,7 +164,7 @@ def test_profile_cv_is_copied_so_later_changes_do_not_affect_the_application(app
     application = application_for(app, vid)
     assert application.cv_filename and application.cv_filename.startswith("app_")
     # the applicant uploads a new profile CV afterwards
-    post(client, "/profile", {"cv": (BytesIO(b"NEW PROFILE CV"), "new.pdf")}, content_type="multipart/form-data")
+    post(client, "/profile", {"cv": (BytesIO(b"%PDF-1.4 NEW PROFILE CV"), "new.pdf")}, content_type="multipart/form-data")
     assert cv_bytes(client, application.id) == b"ORIGINAL CV"      # employer still gets what was sent
 
 
@@ -173,10 +173,10 @@ def test_applicant_can_send_a_different_cv_to_each_job(app, client):
     backend, _ = ids(app, "Backend Engineer (Python)")
     give_profile_cv(app, b"GENERAL CV")
     login(client, APPLICANT)
-    apply(client, analyst, cv_choice="upload", cv=(BytesIO(b"DATA CV"), "data.pdf"))
+    apply(client, analyst, cv_choice="upload", cv=(BytesIO(b"%PDF-1.4 DATA CV"), "data.pdf"))
     apply(client, backend, cv_choice="profile")
     first, second = application_for(app, analyst), application_for(app, backend)
-    assert cv_bytes(client, first.id) == b"DATA CV"
+    assert cv_bytes(client, first.id) == b"%PDF-1.4 DATA CV"
     assert cv_bytes(client, second.id) == b"GENERAL CV"
     with app.app_context():                                          # the profile CV is untouched
         user = User.query.filter_by(email=APPLICANT).one()
@@ -186,18 +186,18 @@ def test_applicant_can_send_a_different_cv_to_each_job(app, client):
 def test_can_apply_with_an_uploaded_cv_and_no_profile_cv(app, client):
     vid, _ = ids(app, "Junior Data Analyst")
     login(client, APPLICANT)
-    apply(client, vid, cv_choice="upload", cv=(BytesIO(b"ONLY CV"), "cv.docx"))
+    apply(client, vid, cv_choice="upload", cv=(BytesIO(b"PK\x03\x04 ONLY CV"), "cv.docx"))
     application = application_for(app, vid)
     assert application.cv_filename.endswith(".docx")
-    assert cv_bytes(client, application.id) == b"ONLY CV"
+    assert cv_bytes(client, application.id) == b"PK\x03\x04 ONLY CV"
 
 
 def test_choosing_a_file_without_a_choice_uses_the_upload(app, client):
     vid, _ = ids(app, "Junior Data Analyst")
     give_profile_cv(app, b"PROFILE")
     login(client, APPLICANT)
-    apply(client, vid, cv=(BytesIO(b"TAILORED"), "t.pdf"))
-    assert cv_bytes(client, application_for(app, vid).id) == b"TAILORED"
+    apply(client, vid, cv=(BytesIO(b"%PDF-1.4 TAILORED"), "t.pdf"))
+    assert cv_bytes(client, application_for(app, vid).id) == b"%PDF-1.4 TAILORED"
 
 
 @pytest.mark.parametrize("data", [

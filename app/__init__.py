@@ -22,10 +22,16 @@ def create_app(test_config=None):
     from app.moderation import moderation_bp
     from app.saved import saved_bp, init_saved
     from app.apply_window import init_apply_window
+    from app import timeutil
     app.register_blueprint(main_bp); app.register_blueprint(auth_bp); app.register_blueprint(vacancies_bp)
     app.register_blueprint(moderation_bp)
     app.register_blueprint(saved_bp); init_saved(app)
     init_apply_window(app)
+    if not timeutil.configure(app.config.get("APP_TIMEZONE", timeutil.DEFAULT_TIMEZONE)):
+        app.logger.warning("Unknown APP_TIMEZONE %r (on Windows run: pip install tzdata). Using UTC.",
+                           app.config.get("APP_TIMEZONE"))
+    app.jinja_env.filters["local"] = timeutil.format_local
+    app.jinja_env.globals["app_timezone"] = timeutil.tz_name
     with app.app_context():
         db.create_all()
         from app.schema_migrations import upgrade_schema

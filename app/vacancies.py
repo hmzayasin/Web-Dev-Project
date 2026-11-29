@@ -17,6 +17,7 @@ from app import vacancy_rules as rules
 from app.csrf import csrf_protect
 from app.main import role_required
 from app.models import Application, User, Vacancy
+from app.timeutil import local_today
 
 vacancies_bp = Blueprint("vacancies", __name__, url_prefix="/manage/vacancies")
 vacancies_bp.before_request(csrf_protect)
@@ -85,7 +86,7 @@ def manage():
     return render_template(
         "manage_vacancies.html", vacancies=rows, tally=tally, selected=selected,
         counts=counts, can_edit=current_user.role == "recruiter",
-        verified=_employer_verified(), today=date.today(),
+        verified=_employer_verified(), today=local_today(),
     )
 
 
@@ -200,6 +201,8 @@ def change_status(vid):
 @role_required("recruiter", "reviewer", "admin")
 def applicants(vid):
     vacancy = _own_or_403(vid)
+    if vacancy.status == "removed" and current_user.role != "admin":
+        abort(404)   # removed by moderation: hidden from staff everywhere, like the manage list
     status = rules.clean_choice(request.args.get("status", ""), rules.APPLICATION_STATUSES, "")
     sort = rules.clean_choice(request.args.get("sort", "newest"), rules.SORTS, "newest")
     term = request.args.get("q", "").strip()[:100]

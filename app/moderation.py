@@ -6,6 +6,7 @@ from sqlalchemy import or_
 
 from app import db
 from app.csrf import csrf_protect
+from app.timeutil import utcnow
 from app.main import role_required
 from app.models import Application, DecisionTemplate, Employer, ModerationAction, Report, ReviewerFeedback, StatusEvent, Vacancy
 
@@ -26,7 +27,7 @@ def apply_moderation(target_type, target_id, action_name, reason=""):
         elif action_name == "remove":
             target.status = "removed"
             target.removal_reason = reason or "Removed by an administrator."
-            target.removed_at = datetime.utcnow()
+            target.removed_at = utcnow()
             terminal = {"Rejected", "Withdrawn", "Vacancy withdrawn"}
             for application in Application.query.filter_by(vacancy_id=target.id).all():
                 if application.status not in terminal:

@@ -3,15 +3,15 @@ from functools import wraps
 from uuid import uuid4
 from flask import Blueprint,render_template,request,redirect,url_for,flash,current_app,send_from_directory,abort,jsonify
 from flask_login import login_required,current_user
-from werkzeug.utils import secure_filename
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app import db
 from app.application_rules import MAX_STATUS_NOTE_LENGTH, STATUS_TRANSITIONS, is_withdrawable, validate_status_change
 from app.apply_window import check_apply_window
 from app.csrf import csrf_protect
-from app.cv_files import copy_profile_cv, cv_exists, remove_cv, save_application_cv
+from app.cv_files import copy_profile_cv, cv_exists, remove_cv, save_application_cv, validate_cv_upload
 from app.models import Vacancy,User,Application,Employer,StatusEvent
+from app.vacancy_rules import clean_page
 main_bp=Blueprint("main",__name__)
 def role_required(*roles):
     def deco(fn):
@@ -32,8 +32,10 @@ def jobs():
     q=request.args.get("q","").strip()[:100]; location=request.args.get("location","").strip()
     job_type=request.args.get("type","").strip(); sort=request.args.get("sort","newest")
     if sort not in ("newest","closing"): sort="newest"
-    everything=Vacancy.public_query().all()   # used only to build the filter drop-downs
-    locations=sorted({v.location for v in everything if v.location}); job_types=sorted({v.job_type for v in everything if v.job_type})
+    page=clean_page(request.args.get("page"))
+    # drop-down options straight from the database (SELECT DISTINCT), not by loading every vacancy
+    locations=[l for (l,) in Vacancy.public_query().with_entities(Vacancy.location).distinct().order_by(Vacancy.location) if l]
+    job_types=[t for (t,) in Vacancy.public_query().with_entities(Vacancy.job_type).distinct().order_by(Vacancy.job_type) if t]
     query=Vacancy.public_query()
     if q:
         like=f"%{q}%"; query=query.filter(db.or_(Vacancy.title.ilike(like),Vacancy.location.ilike(like),Vacancy.description.ilike(like),Employer.name.ilike(like)))
@@ -41,7 +43,9 @@ def jobs():
     if job_type: query=query.filter(Vacancy.job_type==job_type)
     if sort=="closing": query=query.order_by(Vacancy.closing_date.is_(None),Vacancy.closing_date.asc(),Vacancy.created_at.desc())
     else: query=query.order_by(Vacancy.created_at.desc())
-    return render_template("jobs.html",vacancies=query.all(),q=q,location=location,job_type=job_type,sort=sort,locations=locations,job_types=job_types)
+    pagination=query.paginate(page=page,per_page=current_app.config.get("JOBS_PER_PAGE",9),error_out=False)
+    return render_template("jobs.html",vacancies=pagination.items,pagination=pagination,q=q,location=location,
+                           job_type=job_type,sort=sort,locations=locations,job_types=job_types)
 @main_bp.route("/jobs/<int:vid>")
 def vacancy_detail(vid):
     # F6: public may see open AND closed vacancies of verified employers (closed ones show a closing banner);
@@ -107,7 +111,7 @@ def apply(vid):
             flash("The CV could not be saved. Please try again.", "error")
             return redirect(url_for("main.vacancy_detail", vid=vid))
         if stored_cv is None:
-            flash("Upload a PDF, DOC or DOCX file.", "error")
+            flash(validate_cv_upload(upload)[1] or "Upload a PDF, DOC or DOCX file.", "error")
             return redirect(url_for("main.vacancy_detail", vid=vid))
     else:
         if not cv_exists(current_user.cv_filename):
@@ -263,6 +267,14 @@ def _remove_cv_file(filename):
 @role_required("applicant")
 def profile():
     if request.method=="POST":
+        f=request.files.get("cv")
+        if not (f and f.filename):
+            flash("Choose a CV file to upload.","error")
+            return redirect(url_for("main.profile"))
+        ext, error = validate_cv_upload(f)        # type AND file contents, checked before anything is reserved
+        if error:
+            flash(error,"error")
+            return redirect(url_for("main.profile"))
         try:
             generation = _reserve_cv_upload(current_user.id)
         except SQLAlchemyError:
@@ -274,44 +286,35 @@ def profile():
             flash("The CV upload could not be started. Please try again.", "error")
             return redirect(url_for("main.profile"))
 
-        f=request.files.get("cv")
-        if f and f.filename:
-            name=secure_filename(f.filename); ext=name.rsplit(".",1)[-1].lower() if "." in name else ""
-            if ext not in {"pdf","doc","docx"}: flash("Upload a PDF, DOC or DOCX file.","error")
-            else:
-                stored=f"user_{current_user.id}_{uuid4().hex}.{ext}"
-                upload_folder=Path(current_app.config["UPLOAD_FOLDER"])
-                try:
-                    f.save(upload_folder/stored)
-                except OSError:
-                    current_app.logger.exception("Unable to save CV for user %s", current_user.id)
-                    _remove_cv_file(stored)
-                    flash("The CV could not be saved. Please try again.", "error")
-                    return redirect(url_for("main.profile"))
-                try:
-                    activated, previous_filename = _activate_cv_upload(current_user.id, generation, stored)
-                except SQLAlchemyError:
-                    db.session.rollback()
-                    current_app.logger.exception("Unable to activate CV for user %s", current_user.id)
-                    _remove_cv_file(stored)
-                    flash("The CV could not be saved. Please try again.", "error")
-                    return redirect(url_for("main.profile"))
-                if not activated:
-                    _remove_cv_file(stored)
-                    flash("A newer CV upload is already in progress. This older upload was discarded.", "error")
-                    return redirect(url_for("main.profile"))
-                _remove_cv_file(previous_filename)
-                flash("CV uploaded to private storage.", "success")
+        stored=f"user_{current_user.id}_{uuid4().hex}.{ext}"
+        upload_folder=Path(current_app.config["UPLOAD_FOLDER"])
+        try:
+            f.save(upload_folder/stored)
+        except OSError:
+            current_app.logger.exception("Unable to save CV for user %s", current_user.id)
+            _remove_cv_file(stored)
+            flash("The CV could not be saved. Please try again.", "error")
+            return redirect(url_for("main.profile"))
+        try:
+            activated, previous_filename = _activate_cv_upload(current_user.id, generation, stored)
+        except SQLAlchemyError:
+            db.session.rollback()
+            current_app.logger.exception("Unable to activate CV for user %s", current_user.id)
+            _remove_cv_file(stored)
+            flash("The CV could not be saved. Please try again.", "error")
+            return redirect(url_for("main.profile"))
+        if not activated:
+            _remove_cv_file(stored)
+            flash("A newer CV upload is already in progress. This older upload was discarded.", "error")
+            return redirect(url_for("main.profile"))
+        _remove_cv_file(previous_filename)
+        flash("CV uploaded to private storage.", "success")
         return redirect(url_for("main.profile"))
     return render_template("profile.html")
 def can_view_cv(viewer,applicant_id):
-    """R8: a CV is private. Only its owner, an admin, or staff (recruiter/reviewer) of an employer
-    the applicant has applied to may open it."""
-    if viewer.id==applicant_id or viewer.role=="admin": return True
-    if viewer.role in ("recruiter","reviewer") and viewer.employer_id:
-        return db.session.query(Application.id).join(Vacancy,Application.vacancy_id==Vacancy.id).filter(
-            Application.applicant_id==applicant_id,Vacancy.employer_id==viewer.employer_id).first() is not None
-    return False
+    """R8: the PROFILE CV is private to its owner (and admins). Employers never see it directly:
+    they only get the CV the applicant chose to send with each application, via application_cv()."""
+    return viewer.id==applicant_id or viewer.role=="admin"
 @main_bp.route("/private-cv/<int:uid>")
 @login_required
 def private_cv(uid):

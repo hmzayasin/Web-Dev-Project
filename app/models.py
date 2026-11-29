@@ -3,6 +3,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from flask_login import UserMixin
 from app import db, login_manager
 from app import vacancy_rules as rules
+from app.timeutil import local_today, utcnow
 class Employer(db.Model):
     id=db.Column(db.Integer,primary_key=True); name=db.Column(db.String(120),nullable=False)
     description=db.Column(db.Text,default=""); status=db.Column(db.String(20),default="pending")
@@ -14,14 +15,14 @@ class User(UserMixin,db.Model):
     role=db.Column(db.String(20),nullable=False,default="applicant")
     employer_id=db.Column(db.Integer,db.ForeignKey("employer.id")); cv_filename=db.Column(db.String(255))
     cv_upload_version=db.Column(db.Integer,nullable=False,default=0)
-    created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    created_at=db.Column(db.DateTime,default=utcnow)
     def set_password(self,p): self.password_hash=generate_password_hash(p)
     def check_password(self,p): return check_password_hash(self.password_hash,p)
 class Vacancy(db.Model):
     id=db.Column(db.Integer,primary_key=True); employer_id=db.Column(db.Integer,db.ForeignKey("employer.id"),nullable=False)
     title=db.Column(db.String(140),nullable=False); location=db.Column(db.String(120),default="")
     job_type=db.Column(db.String(60),default="Full-time"); description=db.Column(db.Text,nullable=False)
-    status=db.Column(db.String(20),default="draft"); created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    status=db.Column(db.String(20),default="draft"); created_at=db.Column(db.DateTime,default=utcnow)
     # --- added for F4/F5/F6 (J) ---
     version=db.Column(db.Integer,nullable=False,default=1)  # optimistic locking: stops a delayed/old save overwriting a newer one
     __mapper_args__={"version_id_col":version}              # SQLAlchemy bumps it on every UPDATE and detects races
@@ -31,7 +32,7 @@ class Vacancy(db.Model):
     @classmethod
     def public_query(cls,today=None):
         """Vacancies any visitor may see in listings: open, employer verified (R6), not past closing date (R2)."""
-        today=today or date.today()
+        today=today or local_today()
         return cls.query.join(Employer,cls.employer_id==Employer.id).filter(
             cls.status=="open",Employer.status=="verified",db.or_(cls.closing_date.is_(None),cls.closing_date>=today))
     @property
@@ -40,14 +41,14 @@ class Vacancy(db.Model):
     def is_open(self): return self.effective_status=="open" and self.employer.status=="verified"
     @property
     def days_left(self):
-        return None if self.closing_date is None else (self.closing_date-date.today()).days
+        return None if self.closing_date is None else (self.closing_date-local_today()).days
 class Application(db.Model):
     """An applicant's submission to a vacancy, with status history in StatusEvent."""
     __table_args__=(db.UniqueConstraint("vacancy_id","applicant_id",name="uq_one_application_per_vacancy"),)  # R3
     id=db.Column(db.Integer,primary_key=True) 
     vacancy_id=db.Column(db.Integer,db.ForeignKey("vacancy.id"),nullable=False)
     applicant_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)
-    status=db.Column(db.String(30),nullable=False,default="Submitted"); created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    status=db.Column(db.String(30),nullable=False,default="Submitted"); created_at=db.Column(db.DateTime,default=utcnow)
     cv_filename=db.Column(db.String(255))  # this application's own copy of the CV it was sent with (see app/cv_files.py)
     @property
     def cv_file(self):
@@ -64,7 +65,7 @@ class Report(db.Model):
     reason=db.Column(db.String(80),nullable=False)
     details=db.Column(db.Text,default="")
     status=db.Column(db.String(20),nullable=False,default="open")
-    created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    created_at=db.Column(db.DateTime,default=utcnow)
     reporter=db.relationship("User",backref="reports")
     vacancy=db.relationship("Vacancy",backref="reports")
     employer=db.relationship("Employer",backref="reports")
@@ -75,7 +76,7 @@ class ReviewerFeedback(db.Model):
     reviewer_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)
     comments=db.Column(db.Text,nullable=False)
     recommendation=db.Column(db.String(30),nullable=False,default="No recommendation")
-    created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    created_at=db.Column(db.DateTime,default=utcnow)
     application=db.relationship("Application",backref=db.backref("feedback",lazy=True))
     reviewer=db.relationship("User",backref="reviewer_feedback")
 
@@ -86,7 +87,7 @@ class ModerationAction(db.Model):
     target_id=db.Column(db.Integer,nullable=False)
     action=db.Column(db.String(30),nullable=False)
     reason=db.Column(db.Text,default="")
-    created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    created_at=db.Column(db.DateTime,default=utcnow)
     moderator=db.relationship("User",backref="moderation_actions")
 
 class DecisionTemplate(db.Model):
@@ -94,7 +95,7 @@ class DecisionTemplate(db.Model):
     name=db.Column(db.String(100),nullable=False)
     subject=db.Column(db.String(150),nullable=False)
     body=db.Column(db.Text,nullable=False)
-    created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    created_at=db.Column(db.DateTime,default=utcnow)
 
 class StatusEvent(db.Model):
     id=db.Column(db.Integer,primary_key=True)
@@ -103,7 +104,7 @@ class StatusEvent(db.Model):
     to_status=db.Column(db.String(30),nullable=False)
     note=db.Column(db.Text,default="")
     created_by_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)
-    created_at=db.Column(db.DateTime,default=datetime.utcnow)
+    created_at=db.Column(db.DateTime,default=utcnow)
     application=db.relationship("Application",backref=db.backref("status_events",lazy=True))
     created_by=db.relationship("User",backref="status_events")
 

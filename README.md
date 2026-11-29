@@ -73,6 +73,12 @@ The demo uses session-backed CSRF tokens, including for JSON status updates. For
 | Applications and status | H | F7 apply, F8 applicant timeline, F10 status updates, F14 withdraw |
 | Review and moderation | S | F15 reviewer feedback, F11 reports, F12 moderation queue, F13 removal handling, F16 decision templates |
 
+## Dates, times and deadlines
+- Times are stored in UTC and shown in one application timezone, `APP_TIMEZONE` in `config.py` (default `Asia/Shanghai`). Change it with the `APP_TIMEZONE` environment variable, for example `$env:APP_TIMEZONE = "Europe/Dublin"`.
+- Closing dates are calendar dates in that timezone: applications close at 23:59 on the closing date.
+- Windows needs the `tzdata` package for timezones; it is in `requirements.txt`, so run `pip install -r requirements.txt` again after pulling.
+- Use the helpers in `app/timeutil.py` (`utcnow()`, `local_today()`) and the `|local` template filter, e.g. `{{ application.created_at|local('%d %b %Y, %H:%M') }}`. Don't use `datetime.utcnow()` or `date.today()` directly.
+
 ## Security rules every page follows
 - **Roles:** use `@role_required("recruiter", ...)` from `app/main.py` on any route that is limited to certain roles. It sends anonymous users to log in and returns 403 for the wrong role.
 - **CSRF:** every POST, PUT, PATCH and DELETE request is checked (`app/csrf.py`). In a form, add:

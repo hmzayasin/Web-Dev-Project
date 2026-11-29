@@ -204,11 +204,24 @@ def test_applicant_can_download_own_cv_but_not_others(app, client):
     assert client.get(f"/private-cv/{other}").status_code == 403
 
 
-def test_staff_of_employer_applied_to_can_open_cv(app, client):
+def test_profile_cv_is_private_to_owner_and_admin(app, client):
+    """R8: employers only get the CV that was sent with an application, never the profile CV itself."""
     candidate = give_cv(app, "candidate01@inrole.demo")      # applied to a Northstar vacancy in the seed data
-    for email in ("recruiter@inrole.demo", "reviewer@inrole.demo", "admin@inrole.demo"):
+    for email, expected in (("recruiter@inrole.demo", 403), ("reviewer@inrole.demo", 403), ("admin@inrole.demo", 200)):
         login(client, email)
-        assert client.get(f"/private-cv/{candidate}").status_code == 200, email
+        assert client.get(f"/private-cv/{candidate}").status_code == expected, email
+        logout(client)
+
+
+def test_staff_get_the_cv_through_the_application(app, client):
+    give_cv(app, "candidate01@inrole.demo")
+    with app.app_context():
+        from app.models import Application
+        user = User.query.filter_by(email="candidate01@inrole.demo").one()
+        aid = Application.query.filter_by(applicant_id=user.id).first().id
+    for email in ("recruiter@inrole.demo", "reviewer@inrole.demo"):
+        login(client, email)
+        assert client.get(f"/applications/{aid}/cv").status_code == 200, email
         logout(client)
 
 

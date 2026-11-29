@@ -24,7 +24,7 @@
   </form>
   <h2>Previous feedback</h2>
   {% for item in feedback %}
-  <div class="listrow"><div><b>{{ item.recommendation }}</b><p>{{ item.comments }}</p><small>{{ item.reviewer.name }} · {{ item.created_at.strftime('%d %b %Y') }}</small></div></div>
+  <div class="listrow"><div><b>{{ item.recommendation }}</b><p>{{ item.comments }}</p><small>{{ item.reviewer.name }} · {{ item.created_at|local('%d %b %Y') }}</small></div></div>
   {% else %}
   <p class="empty">No feedback has been recorded.</p>
   {% endfor %}
