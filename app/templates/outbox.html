@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block title %}Email outbox{% endblock %}{% block content %}
+<section class="dashhead"><label>ADMIN</label><h1>Email outbox</h1><p>Every email InRole sends is recorded here first. {% if mail_server %}Emails are delivered through {{ mail_server }}.{% else %}No mail server is configured, so emails are stored here but not sent (set MAIL_SERVER to send them; see the README).{% endif %}</p></section>
+<section class="section tight">{% if emails %}<div class="tablewrap"><table class="table"><thead><tr><th>To</th><th>Email</th><th>Created</th><th>Status</th></tr></thead><tbody>
+{% for e in emails %}<tr><td>{{ e.to_address }}<small>{{ e.kind }}</small></td><td><details><summary><b>{{ e.subject }}</b></summary><pre class="email-body">{{ e.body }}</pre></details></td><td>{{ e.created_at|local('%d %b %Y, %H:%M') }}</td>
+<td>{% if e.sent_at %}<span class="badge s-open">Sent</span>{% elif not mail_server %}<span class="badge">Stored only</span>{% elif e.last_error %}<span class="badge s-closed">Retrying</span><small>{{ e.last_error }}</small>{% else %}<span class="badge">Pending</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="empty">No emails yet.</p>{% endif %}</section>{% endblock %}

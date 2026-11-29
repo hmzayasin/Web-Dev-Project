@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% from '_calendar.html' import month_calendar %}{% block title %}Book an interview{% endblock %}{% block content %}
+<section class="dashhead"><a href="{{ url_for('main.dashboard') }}">← Dashboard</a><label>INTERVIEW</label><h1>{{ application.vacancy.title }}</h1><p>{{ application.vacancy.employer.name }} · Times are in {{ app_timezone() }} time.</p></section>
+<section class="section tight">
+{% if booked %}<div class="banner soon">Your interview: <b>{{ when(booked) }}</b>, {{ booked.duration_minutes }} minutes · {{ booked.location }}</div>
+{% if can_change %}<form method="post" action="{{ url_for('interviews.cancel', aid=application.id) }}" data-once><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn outline small">Cancel this booking</button></form><p class="hint">You can move or cancel it until {{ cancel_hours }} hours before it starts.</p>
+{% else %}<p class="hint">It starts within {{ cancel_hours }} hours, so it can't be moved or cancelled here. <a href="{{ url_for('messages.thread', aid=application.id) }}">Message the employer</a> instead.</p>{% endif %}{% endif %}
+{% if not can_book %}<div class="notice">You can book an interview once the employer moves your application to the Interview stage. Current status: <b>{{ application.status }}</b>.</div>
+{% elif booked and not can_change %}
+{% else %}
+{% macro book_button(slot, label) %}<form method="post" class="inline" action="{{ url_for('interviews.book', aid=application.id) }}" data-once><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="slot_id" value="{{ slot.id }}"><button class="cal-slot free" title="{{ slot.location }}">{{ label }}</button></form>{% endmacro %}
+<h2>{{ 'Choose a different time' if booked else 'Choose a time' }}</h2>
+{% call(slot) month_calendar(weeks, by_day, month, today, url_for('interviews.choose', aid=application.id, month=prev_month), url_for('interviews.choose', aid=application.id, month=next_month)) %}{% if booked and slot.id == booked.id %}<span class="cal-slot booked">{{ slot.starts_at|local('%H:%M') }} yours</span>{% else %}{{ book_button(slot, slot.starts_at|local('%H:%M')) }}{% endif %}{% endcall %}
+{% if free %}<h3>Available times</h3><ul class="slot-list">{% for slot in free %}<li>{{ book_button(slot, when(slot)) }} <small>{{ slot.duration_minutes }} min · {{ slot.location }}</small></li>{% endfor %}</ul>
+{% else %}<p class="empty">No free interview times right now. The employer will add more; you'll see them here.</p>{% endif %}
+{% endif %}
+</section>{% endblock %}
