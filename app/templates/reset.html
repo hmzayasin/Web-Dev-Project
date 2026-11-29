@@ -1,0 +1,8 @@
+{% extends 'base.html' %}{% block title %}Choose a new password{% endblock %}{% block content %}<section class="auth-area"><div class="panel">
+{% if valid %}<label>RESET PASSWORD</label><h1>Choose a new password.</h1>
+<form method="post" class="form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>New password<input name="password" type="password" minlength="8" required autocomplete="new-password"><span class="field-note">At least 8 characters.</span></label>
+<label>Confirm new password<input name="confirm_password" type="password" minlength="8" required autocomplete="new-password"></label>
+<button class="btn">Save new password →</button></form>
+{% else %}<label>RESET PASSWORD</label><h1>This link can't be used.</h1><p>Reset links expire after a short time and only work once. Ask for a new one.</p><a class="btn" href="{{ url_for('auth.forgot_password') }}">Send a new link →</a>{% endif %}
+</div></section>{% endblock %}

@@ -1,0 +1,20 @@
+{% extends 'base.html' %}{% from '_calendar.html' import month_calendar %}{% block title %}Interviews · {{ vacancy.title }}{% endblock %}{% block content %}
+<section class="dashhead"><a href="{{ url_for('vacancies.applicants', vid=vacancy.id) }}">← Applicants</a><label>INTERVIEWS</label><h1>{{ vacancy.title }}</h1><p>Publish interview times. Applicants at the Interview stage choose one; each time can only be booked once. Times are in {{ app_timezone() }} time.</p></section>
+<section class="section tight">
+{% if waiting %}<div class="notice"><b>{{ waiting|length }}</b> applicant{{ 's' if waiting|length != 1 }} at the Interview stage {{ 'have' if waiting|length != 1 else 'has' }} not booked yet: {{ waiting|map(attribute='applicant.name')|join(', ') }}.</div>{% endif %}
+{% call(slot) month_calendar(weeks, by_day, month, today, url_for('interviews.manage', vid=vacancy.id, month=prev_month), url_for('interviews.manage', vid=vacancy.id, month=next_month)) %}<span class="cal-slot {{ 'booked' if slot.application_id else 'free' }}" title="{{ slot.location }}">{{ slot.starts_at|local('%H:%M') }} {% if slot.application_id %}{{ slot.application.applicant.name.split(' ')[0] }}{% else %}free{% endif %}</span>{% endcall %}
+{% if can_edit %}<h2>Add interview times</h2>
+<form class="slot-form" method="post" data-once><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Date<input type="date" name="date" value="{{ default_date }}" required></label>
+<label>First start time<input type="time" name="time" value="10:00" required></label>
+<label>Length (minutes)<input type="number" name="duration" value="45" min="15" max="240" required></label>
+<label>Back-to-back slots<input type="number" name="count" value="3" min="1" max="12" required></label>
+<label class="wide">Where<input name="location" maxlength="200" placeholder="e.g. Video call, or the office address"></label>
+<button class="btn small">Add slots</button></form>{% endif %}
+<h2>Upcoming slots</h2>
+{% if upcoming %}<div class="tablewrap"><table class="table"><thead><tr><th>When</th><th>Where</th><th>Booked by</th><th></th></tr></thead><tbody>
+{% for s in upcoming %}<tr><td><b>{{ s.starts_at|local('%a %d %b, %H:%M') }}</b><small>{{ s.duration_minutes }} minutes</small></td><td>{{ s.location }}</td>
+<td>{% if s.application_id %}<b>{{ s.application.applicant.name }}</b><small><a href="{{ url_for('messages.thread', aid=s.application_id) }}">Message</a></small>{% else %}<span class="badge s-open">Free</span>{% endif %}</td>
+<td class="row-actions">{% if can_edit %}{% if s.application_id %}<form method="post" class="inline" action="{{ url_for('interviews.release_slot', sid=s.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link-btn">Cancel booking</button></form>{% else %}<form method="post" class="inline" action="{{ url_for('interviews.delete_slot', sid=s.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link-btn">Delete</button></form>{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="empty">No upcoming interview slots.</p>{% endif %}
+</section>{% endblock %}

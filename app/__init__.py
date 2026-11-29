@@ -25,12 +25,20 @@ def create_app(test_config=None):
     from app.team import team_bp
     from app.account import account_bp
     from app.retention import init_retention, purge_expired_cvs
+    from app.mailer import mail_bp, init_mail
+    from app.notifications import init_notifications
+    from app.interviews import interviews_bp, init_interviews, seed_interview_slots
+    from app.messages import messages_bp, init_messages
+    from app.assignments import assignments_bp
     from app import timeutil
     app.register_blueprint(main_bp); app.register_blueprint(auth_bp); app.register_blueprint(vacancies_bp)
     app.register_blueprint(moderation_bp)
     app.register_blueprint(saved_bp); init_saved(app)
     init_apply_window(app)
     app.register_blueprint(team_bp); app.register_blueprint(account_bp); init_retention(app)
+    for blueprint in (mail_bp, interviews_bp, messages_bp, assignments_bp):
+        app.register_blueprint(blueprint)
+    init_mail(app); init_notifications(); init_interviews(); init_messages(app)
     if not timeutil.configure(app.config.get("APP_TIMEZONE", timeutil.DEFAULT_TIMEZONE)):
         app.logger.warning("Unknown APP_TIMEZONE %r (on Windows run: pip install tzdata). Using UTC.",
                            app.config.get("APP_TIMEZONE"))
@@ -58,4 +66,5 @@ def create_app(test_config=None):
         from app.seed_vacancies import seed_vacancies
         seed_vacancies()
         purge_expired_cvs()          # CV retention rule (app/retention.py)
+        seed_interview_slots()       # demo interview times (app/interviews.py)
     return app

@@ -20,6 +20,7 @@ from sqlalchemy import update
 
 from app import db
 from app.auth import _fresh_session_token, validate_person
+from app.mailer import queue_email
 from app.main import role_required
 from app.models import Employer, User
 from app.timeutil import utcnow
@@ -123,10 +124,18 @@ def create_invite():
             flash("Someone with that email already has an InRole account.", "error")
             return redirect(url_for("team.team"))
     days = current_app.config.get("INVITE_VALID_DAYS", 7)
-    db.session.add(StaffInvite(employer_id=employer.id, role=role, email=email or None,
-                               created_by_id=current_user.id, expires_at=utcnow() + timedelta(days=days)))
+    invite = StaffInvite(employer_id=employer.id, role=role, email=email or None,
+                         created_by_id=current_user.id, expires_at=utcnow() + timedelta(days=days))
+    db.session.add(invite)
+    db.session.flush()
+    if email:                                     # F21: also email the link when we know the address
+        queue_email(email, f"{current_user.name} invited you to {employer.name} on InRole",
+                    f"Hi,\n\n{current_user.name} invited you to join {employer.name} on InRole as a {role}.\n\n"
+                    f"Create your account here (the link works once and expires in {days} days):\n{invite_link(invite)}",
+                    kind="invite")
     db.session.commit()
-    flash(f"Invite created. Copy the link below and send it to your colleague. It works once and expires in {days} days.", "success")
+    flash(f"Invite created{' and emailed' if email else ''}. You can also copy the link below. "
+          f"It works once and expires in {days} days.", "success")
     return redirect(url_for("team.team"))
 
 

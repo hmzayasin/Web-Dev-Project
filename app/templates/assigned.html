@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block title %}Assigned to me{% endblock %}{% block content %}
+<section class="dashhead"><label>REVIEWS</label><h1>Assigned to me</h1><p>Applicants your recruiters asked you to review. Add your recommendation on the feedback page.</p></section>
+<section class="section tight">{% if assignments %}<div class="tablewrap"><table class="table"><thead><tr><th>Applicant</th><th>Vacancy</th><th>Status</th><th></th></tr></thead><tbody>
+{% for ra in assignments %}{% set a = ra.application %}<tr><td><b>{{ a.applicant.name }}</b><small>assigned {{ ra.created_at|local('%d %b %Y') }}</small></td><td>{{ a.vacancy.title }}</td><td><span class="badge a-{{ a.status|lower|replace(' ','-') }}">{{ a.status }}</span></td>
+<td class="row-actions">{% if a.status not in finished %}<a href="{{ url_for('moderation.reviewer_feedback', aid=a.id) }}">Give feedback</a>{% endif %}{% if a.cv_file %}<a href="{{ url_for('main.application_cv', aid=a.id) }}">CV</a>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="empty">Nothing assigned to you right now.</p>{% endif %}</section>{% endblock %}
