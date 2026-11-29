@@ -166,6 +166,25 @@ def test_dashboard_shows_seeded_status_without_event_history(client):
     assert b"Further status updates will appear here." in response.data
 
 
+# (S): Cover the dashboard notice shown while an employer is suspended.
+def test_applicant_dashboard_explains_suspended_employer(app, client):
+    aid = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    vid = get_vacancy_id(app, "Graduate Software Developer")
+    with app.app_context():
+        employer_id = db.session.get(Application, aid).vacancy.employer_id
+
+    login(client, "admin@inrole.demo")
+    assert post(client, f"/moderation/employer/{employer_id}/suspend").status_code == 302
+    logout(client)
+    login(client, "candidate01@inrole.demo")
+
+    dashboard = client.get("/dashboard")
+    assert dashboard.status_code == 200
+    assert b"This employer is under review" in dashboard.data
+    assert f'href="/jobs/{vid}"'.encode() not in dashboard.data
+    assert b"Graduate Software Developer" in dashboard.data
+
+
 def test_applicant_cannot_withdraw_another_users_application(app, client):
     aid = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
     login(client, "applicant@inrole.demo")

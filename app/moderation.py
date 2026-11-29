@@ -59,6 +59,7 @@ def apply_moderation(target_type, target_id, action_name, reason=""):
     elif target_type == "employer":
         target = db.get_or_404(Employer, target_id)
         if action_name == "suspend":
+            # (S): Applicant dashboards use this employer status to explain unavailable vacancies.
             target.status = "suspended"
             for vacancy in Vacancy.query.filter_by(employer_id=target.id).filter(
                     or_(Vacancy.status == "open", Vacancy.status == "closed")).all():
