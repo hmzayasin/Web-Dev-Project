@@ -1,3 +1,5 @@
+import pytest
+
 from app import db
 from app.models import (
     Application, DecisionTemplate, Employer, ModerationAction, Report,
@@ -85,6 +87,54 @@ def test_removed_vacancy_disappears_from_operational_views(app, client):
         assert db.session.get(Vacancy, vid).status == "removed"
 
 
+@pytest.mark.parametrize("initial_status", ["draft", "open", "closed"])
+def test_vacancy_hide_and_restore_preserves_previous_status(app, client, initial_status):
+    with app.app_context():
+        vacancy = Vacancy.query.filter_by(title="Graduate Software Developer").one()
+        vacancy.status = initial_status
+        vacancy.status_before_hidden = None
+        vacancy.hidden_by_employer_suspension = False
+        db.session.commit()
+        vid = vacancy.id
+
+    login(client, "admin@inrole.demo")
+    assert post(client, f"/moderation/vacancy/{vid}/hide").status_code == 302
+    with app.app_context():
+        vacancy = db.session.get(Vacancy, vid)
+        assert vacancy.status == "hidden"
+        assert vacancy.status_before_hidden == initial_status
+    assert post(client, f"/moderation/vacancy/{vid}/restore").status_code == 302
+    with app.app_context():
+        vacancy = db.session.get(Vacancy, vid)
+        assert vacancy.status == initial_status
+        assert vacancy.status_before_hidden is None
+        assert not vacancy.hidden_by_employer_suspension
+
+
+def test_admin_publish_sets_vacancy_open(app, client):
+    vid = vacancy_id(app, "UX Research Assistant")
+    login(client, "admin@inrole.demo")
+
+    assert post(client, f"/moderation/vacancy/{vid}/publish").status_code == 302
+    with app.app_context():
+        assert db.session.get(Vacancy, vid).status == "open"
+
+
+def test_legacy_hidden_vacancy_without_saved_status_restores_closed(app, client):
+    with app.app_context():
+        vacancy = Vacancy.query.filter_by(title="Graduate Software Developer").one()
+        vacancy.status = "hidden"
+        vacancy.status_before_hidden = None
+        vacancy.hidden_by_employer_suspension = False
+        db.session.commit()
+        vid = vacancy.id
+
+    login(client, "admin@inrole.demo")
+    assert post(client, f"/moderation/vacancy/{vid}/restore").status_code == 302
+    with app.app_context():
+        assert db.session.get(Vacancy, vid).status == "closed"
+
+
 def test_removal_withdraws_active_applications_and_keeps_terminal(app, client):
     vid = vacancy_id(app, "Graduate Software Developer")
     login(client, "admin@inrole.demo")
@@ -111,6 +161,44 @@ def test_admin_verify_and_suspend_employer(app, client):
     with app.app_context():
         assert db.session.get(Employer, employer_id).status == "suspended"
         assert Vacancy.query.filter_by(employer_id=employer_id).first().status == "hidden"
+
+    post(client, f"/moderation/employer/{employer_id}/verify")
+    with app.app_context():
+        assert db.session.get(Employer, employer_id).status == "verified"
+        assert Vacancy.query.filter_by(employer_id=employer_id).first().status == "open"
+
+
+def test_unsuspend_restores_only_vacancies_hidden_by_suspension(app, client):
+    with app.app_context():
+        employer = Employer.query.filter_by(name="Northstar Technologies").one()
+        employer_id = employer.id
+        manually_hidden = Vacancy.query.filter_by(title="Backend Engineer (Python)").one()
+        open_vacancy = Vacancy.query.filter_by(title="Graduate Software Developer").one()
+        closed_vacancy = Vacancy.query.filter_by(title="Customer Success Associate").one()
+        draft_vacancy = Vacancy.query.filter_by(title="UX Research Assistant").one()
+        manually_hidden_id = manually_hidden.id
+        open_vacancy_id = open_vacancy.id
+        closed_vacancy_id = closed_vacancy.id
+        draft_vacancy_id = draft_vacancy.id
+
+    login(client, "admin@inrole.demo")
+    assert post(client, f"/moderation/vacancy/{manually_hidden_id}/hide").status_code == 302
+    assert post(client, f"/moderation/employer/{employer_id}/suspend").status_code == 302
+    with app.app_context():
+        manually_hidden = db.session.get(Vacancy, manually_hidden_id)
+        assert manually_hidden.status == "hidden"
+        assert manually_hidden.status_before_hidden == "open"
+        assert not manually_hidden.hidden_by_employer_suspension
+
+    assert post(client, f"/moderation/employer/{employer_id}/unsuspend").status_code == 302
+    with app.app_context():
+        assert db.session.get(Employer, employer_id).status == "verified"
+        assert db.session.get(Vacancy, open_vacancy_id).status == "open"
+        assert db.session.get(Vacancy, closed_vacancy_id).status == "closed"
+        assert db.session.get(Vacancy, draft_vacancy_id).status == "draft"
+        manually_hidden = db.session.get(Vacancy, manually_hidden_id)
+        assert manually_hidden.status == "hidden"
+        assert manually_hidden.status_before_hidden == "open"
 
 
 def test_reviewer_feedback_is_scoped_to_owner_and_persisted(app, client):

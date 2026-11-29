@@ -23,9 +23,15 @@ def apply_moderation(target_type, target_id, action_name, reason=""):
         if target.status == "removed":
             return False
         if action_name == "hide":
-            target.status = "hidden"
+            # #13 (S): Save the original state so a later restore does not invent one.
+            if target.status != "hidden":
+                target.status_before_hidden = target.status
+                target.hidden_by_employer_suspension = False
+                target.status = "hidden"
         elif action_name == "remove":
             target.status = "removed"
+            target.status_before_hidden = None
+            target.hidden_by_employer_suspension = False
             target.removal_reason = reason or "Removed by an administrator."
             target.removed_at = utcnow()
             terminal = {"Rejected", "Withdrawn", "Vacancy withdrawn"}
@@ -39,22 +45,33 @@ def apply_moderation(target_type, target_id, action_name, reason=""):
                         created_by_id=current_user.id,
                     ))
         elif action_name == "restore" and target.status == "hidden":
-            target.status = "closed"
+            target.status = target.status_before_hidden or "closed"
+            target.status_before_hidden = None
+            target.hidden_by_employer_suspension = False
         elif action_name == "publish":
-            target.status = "closed"
+            target.status = "open"
+            target.status_before_hidden = None
+            target.hidden_by_employer_suspension = False
         else:
             return False
     elif target_type == "employer":
         target = db.get_or_404(Employer, target_id)
-        if action_name == "verify":
-            target.status = "verified"
-        elif action_name == "suspend":
+        if action_name == "suspend":
             target.status = "suspended"
             for vacancy in Vacancy.query.filter_by(employer_id=target.id).filter(
                     or_(Vacancy.status == "open", Vacancy.status == "closed")).all():
+                vacancy.status_before_hidden = vacancy.status
+                vacancy.hidden_by_employer_suspension = True
                 vacancy.status = "hidden"
-        elif action_name in ("restore", "unsuspend"):
+        elif action_name in ("verify", "restore", "unsuspend"):
             target.status = "verified"
+            for vacancy in Vacancy.query.filter_by(
+                employer_id=target.id, hidden_by_employer_suspension=True
+            ).all():
+                if vacancy.status == "hidden":
+                    vacancy.status = vacancy.status_before_hidden or "closed"
+                vacancy.status_before_hidden = None
+                vacancy.hidden_by_employer_suspension = False
         else:
             return False
     else:
@@ -189,7 +206,7 @@ def report_employer_alias(eid):
 @moderation_bp.route("/applications/<int:aid>/feedback", methods=["GET", "POST"])
 @role_required("reviewer", "recruiter", "admin")
 def reviewer_feedback(aid):
-    # #6: Same-employer recruiters can read feedback; only reviewers can submit it.
+    # #6 (S): Same-employer recruiters can read feedback; only reviewers can submit it.
     application = db.get_or_404(Application, aid)
     if current_user.role != "admin" and (
         current_user.employer_id != application.vacancy.employer_id

@@ -27,6 +27,9 @@ class Vacancy(db.Model):
     version=db.Column(db.Integer,nullable=False,default=1)  # optimistic locking: stops a delayed/old save overwriting a newer one
     __mapper_args__={"version_id_col":version}              # SQLAlchemy bumps it on every UPDATE and detects races
     closing_date=db.Column(db.Date)  # R2; statuses: draft / open / closed (hidden / removed are set by admin moderation)
+    # #13 (S): Preserve the prior status and distinguish employer-suspension hides.
+    status_before_hidden=db.Column(db.String(20))
+    hidden_by_employer_suspension=db.Column(db.Boolean,nullable=False,default=False)
     removal_reason=db.Column(db.Text)
     removed_at=db.Column(db.DateTime)
     @classmethod

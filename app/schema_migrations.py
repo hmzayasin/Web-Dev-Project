@@ -16,6 +16,9 @@ def upgrade_schema(engine):
             "removed_at": "DATETIME",
             "closing_date": "DATE",                       # J: R2 closing date
             "version": "INTEGER NOT NULL DEFAULT 1",      # J: optimistic locking
+            # #13 (S): Keep pre-existing databases compatible with moderation status restoration.
+            "status_before_hidden": "VARCHAR(20)",
+            "hidden_by_employer_suspension": "BOOLEAN NOT NULL DEFAULT 0",
         },
     }
 

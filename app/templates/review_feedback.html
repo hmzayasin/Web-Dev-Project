@@ -8,6 +8,7 @@
   <p>{{ application.vacancy.title }}</p>
 </section>
 <section class="section tight feedback-section">
+  {# #6 (S): Keep feedback editable only for reviewers. #}
   {% if current_user.role == 'reviewer' %}
   <form method="post" class="panel feedback-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

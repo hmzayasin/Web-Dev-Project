@@ -30,7 +30,7 @@ def _own_or_403(vid, *, require_verified=False):
     if current_user.role != "admin":
         if current_user.employer_id is None or vacancy.employer_id != current_user.employer_id:
             abort(403)
-    # #5: Require verification for applicant access; pending employers can still manage drafts.
+    # #5 (S): Require verification for applicant access; pending employers can still manage drafts.
     if require_verified and current_user.role != "admin" and not _employer_verified():
         abort(403)
     return vacancy
@@ -238,7 +238,7 @@ def applicants(vid):
         query = query.order_by(Application.created_at.desc())
 
     pagination = query.paginate(page=page, per_page=rules.PAGE_SIZE, error_out=False)
-    # #6: Select the newest recommendation for each applicant shown on this page.
+    # #6 (S): Select the newest recommendation for each applicant shown on this page.
     latest_recommendations = {}
     if pagination.items:
         feedback_rows = (ReviewerFeedback.query

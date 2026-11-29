@@ -49,6 +49,11 @@ Remove-Item instance\inrole.db
 - CV-backed applications with duplicate and vacancy-closing validation, applicant status timelines, recruiter status updates, and applicant withdrawal.
 - Application and status-event records alongside the SQLite User, Employer, Vacancy and Application models.
 
+## Moderation status behavior
+- Hiding a vacancy stores its current status; restoring it returns to that status. Legacy hidden vacancies without a saved status restore as closed.
+- Suspending an employer hides only its open and closed vacancies. Unsuspending restores those vacancies to their saved statuses; drafts and vacancies already hidden individually remain unchanged.
+- Vacancies hidden by employer suspensions made before this update have no saved origin status, so they remain hidden after unsuspension and must be restored by an administrator.
+
 ## Important prototype limits
 This is a **rough working prototype**, not a production recruitment platform. The demo supports the foundation, vacancy management, CV-backed applications, applicant timelines, recruiter status updates, reviewer feedback, reporting and administrator moderation. Email notifications, interview booking and messaging are not implemented.
 
