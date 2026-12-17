@@ -11,6 +11,9 @@ def upgrade_schema(engine):
             "cv_filename": "VARCHAR(255)",                # per-application CV copy
             "cv_removed_at": "DATETIME",                  # M: CV retention / account deletion
         },
+        "message": {
+            "idempotency_key": "VARCHAR(128)",
+        },
         "vacancy": {
             "removal_reason": "TEXT",
             "removed_at": "DATETIME",
@@ -34,3 +37,8 @@ def upgrade_schema(engine):
                         f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}"
                     ))
                     existing.add(column_name)
+        if inspector.has_table("message"):
+            connection.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_message_idempotency "
+                "ON message (application_id, sender_id, idempotency_key)"
+            ))
