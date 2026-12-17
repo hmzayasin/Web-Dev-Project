@@ -24,7 +24,7 @@ def role_required(*roles):
     return deco
 @main_bp.route("/")
 def home():
-    vacancies=Vacancy.public_query().order_by(Vacancy.created_at.desc()).limit(3).all()
+    vacancies=Vacancy.public_query().order_by(Vacancy.created_at.desc(), Vacancy.id.desc()).limit(6).all()
     return render_template("home.html",vacancies=vacancies)
 @main_bp.route("/jobs")
 def jobs():

@@ -63,8 +63,9 @@ def create_app(test_config=None):
                 Vacancy(employer_id=employer.id,title="Junior Data Analyst",location="Dublin",job_type="Full-time",description="Turn data into useful insights and support better decisions.",status="open"),
                 Vacancy(employer_id=employer.id,title="Frontend Developer Intern",location="Remote",job_type="Internship",description="Help create accessible and engaging user experiences.",status="open")])
             db.session.commit()
-        from app.seed_vacancies import seed_vacancies
+        from app.seed_vacancies import seed_showcase_vacancies, seed_vacancies
         seed_vacancies()
+        seed_showcase_vacancies()
         purge_expired_cvs()          # CV retention rule (app/retention.py)
         seed_interview_slots()       # demo interview times (app/interviews.py)
     return app
