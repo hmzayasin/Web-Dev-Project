@@ -36,3 +36,25 @@ def post(client, url, data=None, **kw):
     data = dict(data or {})
     data["csrf_token"] = csrf(client)
     return client.post(url, data=data, **kw)
+
+
+# ---- minimal but COMPLETE documents for upload tests (uploads are now fully validated) ----
+def pdf_file(text=b"CV"):
+    return b"%PDF-1.4\n" + text + b"\nstartxref\n0\n%%EOF\n"
+
+
+def docx_file(text=b"CV"):
+    import zipfile
+    from io import BytesIO
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, body in (("[Content_Types].xml", b"<Types/>"), ("word/document.xml", b"<w:document>" + text + b"</w:document>")):
+            archive.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0)), body)   # fixed time: same bytes every call
+    return out.getvalue()
+
+
+def doc_file(text=b"CV"):
+    header = (b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" + b"\x00" * 16 + b"\x3E\x00\x03\x00" + b"\xFE\xFF" + b"\x09\x00")
+    header += b"\x00" * (512 - len(header))
+    body = text + b"\x00" * (1024 - len(text))           # two 512-byte sectors
+    return header + body
