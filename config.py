@@ -2,6 +2,10 @@ import os
 from pathlib import Path
 BASE = Path(__file__).resolve().parent
 class Config:
+    DEMO_MODE = os.environ.get(
+        "DEMO_MODE",
+        "0" if os.environ.get("FLASK_ENV") == "production" or os.environ.get("APP_ENV") == "production" else "1",
+    ).lower() in ("1", "true", "yes", "on")
     SECRET_KEY = os.environ.get("SECRET_KEY", "inrole-demo-change-this-key")
     SESSION_COOKIE_SAMESITE = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
     SESSION_COOKIE_SECURE = os.environ.get(

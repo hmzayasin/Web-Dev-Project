@@ -40,6 +40,10 @@ def emails_for(status_event, application, session):
         for email in recruiter_emails(vacancy.employer_id, session):
             out.append((email, f"New application: {title}",
                         f"{applicant.name} applied for {title}.{_link('vacancies.applicants', vid=vacancy.id)}"))
+    elif status_event.to_status == "Accepted" and by_applicant:
+        for email in recruiter_emails(vacancy.employer_id, session):
+            out.append((email, f"Offer accepted: {applicant.name}, {title}",
+                        f"{applicant.name} accepted the offer for {title}.{_link('vacancies.applicants', vid=vacancy.id)}"))
     elif status_event.to_status == "Withdrawn" and by_applicant:
         for email in recruiter_emails(vacancy.employer_id, session):
             out.append((email, f"Application withdrawn: {title}",

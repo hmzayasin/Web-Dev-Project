@@ -57,6 +57,7 @@ form.inline{display:inline}.link-btn{background:none;border:0;padding:0;cursor:p
 .badge.s-hidden,.badge.s-removed{background:#fff4e5;color:#b4641c}
 .badge.a-submitted{background:#eaf2fb;color:#1269b0}.badge.a-under-review{background:#eef0fb;color:#4a55b0}
 .badge.a-shortlisted{background:#e5f7f3;color:#138b86}.badge.a-interview{background:#e4f4f5;color:#007a76}.badge.a-offer{background:#e3f6e8;color:#1c7a3a}
+.badge.a-accepted{background:#e3f6e8;color:#1c7a3a}
 .badge.a-rejected,.badge.a-withdrawn,.badge.a-vacancy-withdrawn{background:#f3f5f7;color:#6b7a88}
 .form textarea{padding:12px;border:1px solid var(--line);border-radius:8px;font:12px/1.6 'DM Sans',Arial,sans-serif;resize:vertical}
 .form .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}

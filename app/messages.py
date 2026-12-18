@@ -22,7 +22,7 @@ from app.models import Application
 from app.notifications import recruiter_emails
 from app.timeutil import utcnow
 
-FINISHED = ("Rejected", "Withdrawn", "Vacancy withdrawn")
+FINISHED = ("Rejected", "Withdrawn", "Vacancy withdrawn", "Accepted")
 MAX_LENGTH = 2000
 MAX_IDEMPOTENCY_KEY_LENGTH = 128
 

@@ -47,7 +47,15 @@ class Vacancy(db.Model):
         return None if self.closing_date is None else (self.closing_date-local_today()).days
 class Application(db.Model):
     """An applicant's submission to a vacancy, with status history in StatusEvent."""
-    __table_args__=(db.UniqueConstraint("vacancy_id","applicant_id",name="uq_one_application_per_vacancy"),)  # R3
+    __table_args__ = (
+        db.UniqueConstraint("vacancy_id", "applicant_id", name="uq_one_application_per_vacancy"),  # R3
+        db.Index(
+            "uq_one_accepted_offer_per_applicant",
+            "applicant_id",
+            unique=True,
+            sqlite_where=db.text("status = 'Accepted'"),
+        ),
+    )
     id=db.Column(db.Integer,primary_key=True) 
     vacancy_id=db.Column(db.Integer,db.ForeignKey("vacancy.id"),nullable=False)
     applicant_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)

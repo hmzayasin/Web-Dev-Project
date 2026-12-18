@@ -36,7 +36,7 @@ def apply_moderation(target_type, target_id, action_name, reason=""):
             target.hidden_by_employer_suspension = False
             target.removal_reason = reason or "Removed by an administrator."
             target.removed_at = utcnow()
-            terminal = {"Rejected", "Withdrawn", "Vacancy withdrawn"}
+            terminal = {"Rejected", "Withdrawn", "Vacancy withdrawn", "Accepted"}
             for application in Application.query.filter_by(vacancy_id=target.id).all():
                 if application.status not in terminal:
                     old_status = application.status

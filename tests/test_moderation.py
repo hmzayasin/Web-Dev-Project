@@ -204,6 +204,24 @@ def test_removal_withdraws_active_applications_and_keeps_terminal(app, client):
                    for a in applications)
 
 
+def test_removing_vacancy_preserves_an_accepted_offer(app, client):
+    vid = vacancy_id(app, "Graduate Software Developer")
+    with app.app_context():
+        application = Application.query.filter_by(vacancy_id=vid).first()
+        application.status = "Accepted"
+        application_id = application.id
+        db.session.commit()
+
+    login(client, "admin@inrole.demo")
+    post(client, f"/moderation/vacancy/{vid}/remove", {"reason": "Vacancy removed"})
+
+    with app.app_context():
+        assert db.session.get(Application, application_id).status == "Accepted"
+        assert StatusEvent.query.filter_by(
+            application_id=application_id, to_status="Vacancy withdrawn"
+        ).count() == 0
+
+
 def test_admin_verify_and_suspend_employer(app, client):
     login(client, "admin@inrole.demo")
     with app.app_context():

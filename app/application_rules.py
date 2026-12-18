@@ -11,6 +11,7 @@ STATUS_TRANSITIONS = {
     "Offer": (),
 }
 MAX_STATUS_NOTE_LENGTH = 1000
+WITHDRAWABLE_STATUSES = STAGES
 
 
 def validate_status_change(current_status, next_status, note):
@@ -27,4 +28,4 @@ def validate_status_change(current_status, next_status, note):
 
 
 def is_withdrawable(status):
-    return status in STAGES
+    return status in WITHDRAWABLE_STATUSES

@@ -19,7 +19,7 @@ JOB_TYPES = ("Full-time", "Part-time", "Graduate", "Internship", "Contract")
 
 # ---- application statuses (F9 filters / counts; mirrors the design report) ----
 STAGES = ("Submitted", "Under review", "Shortlisted", "Interview", "Offer")
-OUTCOMES = ("Rejected", "Withdrawn", "Vacancy withdrawn")
+OUTCOMES = ("Rejected", "Withdrawn", "Vacancy withdrawn", "Accepted")
 APPLICATION_STATUSES = STAGES + OUTCOMES
 
 SORTS = ("newest", "oldest", "name", "status")

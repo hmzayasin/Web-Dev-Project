@@ -14,7 +14,7 @@ from app.main import role_required
 from app.models import Application, User, Vacancy
 from app.timeutil import utcnow
 
-FINISHED = ("Rejected", "Withdrawn", "Vacancy withdrawn")
+FINISHED = ("Rejected", "Withdrawn", "Vacancy withdrawn", "Accepted")
 assignments_bp = Blueprint("assignments", __name__)
 
 

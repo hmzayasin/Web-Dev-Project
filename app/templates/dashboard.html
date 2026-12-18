@@ -24,7 +24,21 @@
       {% elif application.status == 'Interview' %}
       <p class="interview-note"><a class="btn small" href="{{ url_for('interviews.choose', aid=application.id) }}">Book your interview →</a></p>
       {% endif %}
-      {% if application.status not in ['Rejected','Withdrawn','Vacancy withdrawn'] %}
+      {% if application.status == 'Offer' and not has_accepted_offer %}
+      <p class="notice">Accepting this offer will withdraw your other active applications.</p>
+      <form method="post" action="{{ url_for('main.accept_offer', aid=application.id) }}" data-once>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn small">Accept offer</button>
+      </form>
+      {% endif %}
+      {% if application.status == 'Accepted' and demo_mode %}
+      <p class="notice">Demo mode: reset this acceptance to replay the offer workflow.</p>
+      <form method="post" action="{{ url_for('main.unaccept_offer_demo', aid=application.id) }}" data-once>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn outline small">Undo acceptance (demo)</button>
+      </form>
+      {% endif %}
+      {% if application.status not in ['Rejected','Withdrawn','Vacancy withdrawn','Accepted'] %}
       <form method="post" action="{{ url_for('main.withdraw_application', aid=application.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Note (optional)<input name="note" maxlength="1000"></label>

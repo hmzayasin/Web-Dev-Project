@@ -1,7 +1,11 @@
 from io import BytesIO
 from pathlib import Path
 
+import pytest
+from sqlalchemy.exc import IntegrityError
+
 from app import db
+from app.mailer import OutboxEmail
 from app.models import Application, StatusEvent, User, Vacancy
 
 from .conftest import csrf, login, logout, pdf_file, post
@@ -172,6 +176,186 @@ def test_applicant_can_reapply_after_withdrawing(app, client):
         assert application.status == "Submitted"
         event = StatusEvent.query.filter_by(application_id=aid).order_by(StatusEvent.id.desc()).first()
         assert (event.from_status, event.to_status) == ("Withdrawn", "Submitted")
+
+
+def test_applicant_accepting_offer_withdraws_other_active_applications(app, client):
+    accepted_id = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    withdrawn_id = get_application_id(app, "candidate01@inrole.demo", "Junior Data Analyst")
+    with app.app_context():
+        accepted = db.session.get(Application, accepted_id)
+        withdrawn = db.session.get(Application, withdrawn_id)
+        accepted.status = "Offer"
+        withdrawn.status = "Under review"
+        user = User.query.filter_by(email="candidate01@inrole.demo").one()
+        rejected_vacancy = Vacancy.query.filter_by(title="Backend Engineer (Python)").one()
+        rejected = Application(
+            vacancy_id=rejected_vacancy.id,
+            applicant_id=user.id,
+            status="Rejected",
+        )
+        db.session.add(rejected)
+        db.session.commit()
+        rejected_id = rejected.id
+
+    login(client, "candidate01@inrole.demo")
+    response = post(client, f"/applications/{accepted_id}/accept-offer")
+    assert response.status_code == 302
+    assert response.location.endswith("/dashboard")
+
+    with app.app_context():
+        accepted = db.session.get(Application, accepted_id)
+        withdrawn = db.session.get(Application, withdrawn_id)
+        rejected = db.session.get(Application, rejected_id)
+        assert accepted.status == "Accepted"
+        assert withdrawn.status == "Withdrawn"
+        assert rejected.status == "Rejected"
+        accepted_event = StatusEvent.query.filter_by(
+            application_id=accepted_id, to_status="Accepted"
+        ).one()
+        withdrawn_event = StatusEvent.query.filter_by(
+            application_id=withdrawn_id, to_status="Withdrawn"
+        ).one()
+        assert accepted_event.from_status == "Offer"
+        assert withdrawn_event.from_status == "Under review"
+        assert "accepted another offer" in withdrawn_event.note
+        assert OutboxEmail.query.filter(
+            OutboxEmail.to_address == "recruiter@inrole.demo",
+            OutboxEmail.subject.like("Offer accepted:%"),
+        ).count() == 1
+        assert OutboxEmail.query.filter(
+            OutboxEmail.to_address == "recruiter@inrole.demo",
+            OutboxEmail.subject.like("Application withdrawn:%"),
+        ).count() == 1
+
+
+def test_applicant_can_accept_only_an_offer_they_own_and_only_one_offer(app, client):
+    first_offer_id = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    second_offer_id = get_application_id(app, "candidate01@inrole.demo", "Junior Data Analyst")
+    with app.app_context():
+        db.session.get(Application, first_offer_id).status = "Offer"
+        db.session.get(Application, second_offer_id).status = "Offer"
+        db.session.commit()
+
+    login(client, "candidate02@inrole.demo")
+    assert post(client, f"/applications/{first_offer_id}/accept-offer").status_code == 403
+    logout(client)
+    login(client, "candidate01@inrole.demo")
+
+    post(client, f"/applications/{first_offer_id}/accept-offer")
+    post(client, f"/applications/{second_offer_id}/accept-offer", follow_redirects=True)
+    with app.app_context():
+        assert db.session.get(Application, first_offer_id).status == "Accepted"
+        assert db.session.get(Application, second_offer_id).status == "Withdrawn"
+
+        with pytest.raises(IntegrityError):
+            db.session.get(Application, second_offer_id).status = "Accepted"
+            db.session.commit()
+        db.session.rollback()
+
+
+def test_accept_offer_is_only_available_for_offer_status(app, client):
+    application_id = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    login(client, "candidate01@inrole.demo")
+
+    response = post(client, f"/applications/{application_id}/accept-offer", follow_redirects=True)
+    assert b"Only an offer can be accepted" in response.data
+    with app.app_context():
+        assert db.session.get(Application, application_id).status == "Submitted"
+        assert StatusEvent.query.filter_by(to_status="Accepted").count() == 0
+
+
+def test_dashboard_shows_accept_offer_action_and_hides_it_after_acceptance(app, client):
+    application_id = get_application_id(app, "candidate05@inrole.demo", "Graduate Software Developer")
+    login(client, "candidate05@inrole.demo")
+
+    dashboard = client.get("/dashboard").get_data(as_text=True)
+    assert "Accept offer" in dashboard
+    assert "withdraw your other active applications" in dashboard
+
+    post(client, f"/applications/{application_id}/accept-offer")
+    dashboard = client.get("/dashboard").get_data(as_text=True)
+    assert "Accept offer" not in dashboard
+    assert "Accepted" in dashboard
+
+
+def test_demo_unaccept_restores_offer_and_applications_withdrawn_by_it(app, client):
+    accepted_id = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    other_id = get_application_id(app, "candidate01@inrole.demo", "Junior Data Analyst")
+    with app.app_context():
+        db.session.get(Application, accepted_id).status = "Offer"
+        db.session.get(Application, other_id).status = "Under review"
+        db.session.commit()
+
+    login(client, "candidate01@inrole.demo")
+    post(client, f"/applications/{accepted_id}/accept-offer")
+    dashboard = client.get("/dashboard").get_data(as_text=True)
+    assert "Undo acceptance (demo)" in dashboard
+
+    post(client, f"/applications/{accepted_id}/unaccept-offer")
+    with app.app_context():
+        accepted = db.session.get(Application, accepted_id)
+        other = db.session.get(Application, other_id)
+        assert accepted.status == "Offer"
+        assert other.status == "Under review"
+        assert StatusEvent.query.filter_by(
+            application_id=accepted_id, from_status="Accepted", to_status="Offer"
+        ).count() == 1
+        assert StatusEvent.query.filter_by(
+            application_id=other_id, from_status="Withdrawn", to_status="Under review"
+        ).count() == 1
+
+    dashboard = client.get("/dashboard").get_data(as_text=True)
+    assert "Accept offer" in dashboard
+    assert "Undo acceptance (demo)" not in dashboard
+
+    post(client, f"/applications/{accepted_id}/accept-offer")
+    with app.app_context():
+        assert db.session.get(Application, accepted_id).status == "Accepted"
+        assert db.session.get(Application, other_id).status == "Withdrawn"
+
+
+def test_demo_unaccept_does_not_restore_applications_changed_after_acceptance(app, client):
+    accepted_id = get_application_id(app, "candidate01@inrole.demo", "Graduate Software Developer")
+    other_id = get_application_id(app, "candidate01@inrole.demo", "Junior Data Analyst")
+    with app.app_context():
+        db.session.get(Application, accepted_id).status = "Offer"
+        db.session.get(Application, other_id).status = "Submitted"
+        db.session.commit()
+
+    login(client, "candidate01@inrole.demo")
+    post(client, f"/applications/{accepted_id}/accept-offer")
+    with app.app_context():
+        other = db.session.get(Application, other_id)
+        other.status = "Rejected"
+        db.session.add(StatusEvent(
+            application_id=other_id,
+            from_status="Withdrawn",
+            to_status="Rejected",
+            note="Changed after acceptance.",
+            created_by_id=other.applicant_id,
+        ))
+        db.session.commit()
+
+    post(client, f"/applications/{accepted_id}/unaccept-offer")
+    with app.app_context():
+        assert db.session.get(Application, accepted_id).status == "Offer"
+        assert db.session.get(Application, other_id).status == "Rejected"
+
+
+def test_demo_unaccept_is_disabled_when_demo_mode_is_off(app, client):
+    application_id = get_application_id(app, "candidate05@inrole.demo", "Graduate Software Developer")
+    with app.app_context():
+        application = db.session.get(Application, application_id)
+        application.status = "Accepted"
+        db.session.commit()
+    app.config["DEMO_MODE"] = False
+
+    login(client, "candidate05@inrole.demo")
+    assert b"Undo acceptance (demo)" not in client.get("/dashboard").data
+    assert client.post(
+        f"/applications/{application_id}/unaccept-offer",
+        data={"csrf_token": csrf(client)},
+    ).status_code == 404
 
 
 def test_stale_status_update_returns_conflict_without_changing_status(app, client):

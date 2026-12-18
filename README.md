@@ -46,7 +46,8 @@ Remove-Item instance\inrole.db
 - Register, log in and log out.
 - Four role-specific dashboards and role-restricted applicant profile.
 - Applicant CV upload (PDF, DOC or DOCX; 5 MB max) into `private_uploads/`, outside public static files.
-- CV-backed applications with duplicate and vacancy-closing validation, applicant status timelines, recruiter status updates, and applicant withdrawal.
+- CV-backed applications with duplicate and vacancy-closing validation, applicant status timelines, recruiter status updates, and applicant withdrawal. Applicants can accept one offer; accepting it withdraws their other active applications.
+- The local demo enables `DEMO_MODE` by default, which adds an **Undo acceptance (demo)** action to reset an accepted offer and restore applications withdrawn by that acceptance. Set `DEMO_MODE=0` to disable this demonstration-only action; production mode disables it by default.
 - A withdrawn application may be reopened and submitted again while the vacancy is still accepting applications.
 - Application and status-event records alongside the SQLite User, Employer, Vacancy and Application models.
 

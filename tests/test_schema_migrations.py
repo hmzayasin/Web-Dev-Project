@@ -69,3 +69,39 @@ def test_upgrade_adds_message_idempotency_column_and_unique_index():
                 ))
     finally:
         engine.dispose()
+
+
+def test_upgrade_adds_unique_accepted_offer_index():
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE TABLE application ("
+                "id INTEGER PRIMARY KEY, applicant_id INTEGER NOT NULL, "
+                "vacancy_id INTEGER NOT NULL, status VARCHAR(30) NOT NULL)"
+            ))
+
+        upgrade_schema(engine)
+        upgrade_schema(engine)
+
+        indexes = {index["name"] for index in inspect(engine).get_indexes("application")}
+        assert "uq_one_accepted_offer_per_applicant" in indexes
+
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO application (applicant_id, vacancy_id, status) "
+                "VALUES (1, 1, 'Accepted')"
+            ))
+        with pytest.raises(IntegrityError):
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "INSERT INTO application (applicant_id, vacancy_id, status) "
+                    "VALUES (1, 2, 'Accepted')"
+                ))
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO application (applicant_id, vacancy_id, status) "
+                "VALUES (1, 3, 'Withdrawn')"
+            ))
+    finally:
+        engine.dispose()

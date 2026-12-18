@@ -46,3 +46,8 @@ def upgrade_schema(engine):
                 "CREATE UNIQUE INDEX IF NOT EXISTS uq_message_idempotency "
                 "ON message (application_id, sender_id, idempotency_key)"
             ))
+        if inspector.has_table("application"):
+            connection.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_one_accepted_offer_per_applicant "
+                "ON application (applicant_id) WHERE status = 'Accepted'"
+            ))

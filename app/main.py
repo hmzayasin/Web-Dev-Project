@@ -6,7 +6,10 @@ from flask_login import login_required,current_user
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app import db
-from app.application_rules import MAX_STATUS_NOTE_LENGTH, STATUS_TRANSITIONS, is_withdrawable, validate_status_change
+from app.application_rules import (
+    MAX_STATUS_NOTE_LENGTH, STATUS_TRANSITIONS, WITHDRAWABLE_STATUSES,
+    is_withdrawable, validate_status_change,
+)
 from app.apply_window import check_apply_window
 from app.csrf import csrf_protect
 from app.cv_files import copy_profile_cv, cv_exists, remove_cv, save_application_cv, store_cv, validate_cv_upload
@@ -64,12 +67,14 @@ def vacancy_detail(vid):
 def dashboard():
     vacancies=[]
     applications=[]
+    has_accepted_offer = False
     if current_user.role=="recruiter" and current_user.employer_id:
         vacancies=Vacancy.query.filter_by(employer_id=current_user.employer_id).filter(Vacancy.status!="removed").all()
     elif current_user.role=="admin": vacancies=Vacancy.query.filter(Vacancy.status!="removed").all()
     elif current_user.role=="applicant":
         applications=(Application.query.filter_by(applicant_id=current_user.id)
                       .order_by(Application.created_at.desc()).all())
+        has_accepted_offer = any(application.status == "Accepted" for application in applications)
     timelines = {application.id: [] for application in applications}
     if timelines:
         events = (StatusEvent.query.filter(StatusEvent.application_id.in_(timelines))
@@ -77,7 +82,9 @@ def dashboard():
         for event in events:
             timelines[event.application_id].append(event)
     return render_template("dashboard.html",vacancies=vacancies,applications=applications,
-                           status_transitions=STATUS_TRANSITIONS, timelines=timelines)
+                           status_transitions=STATUS_TRANSITIONS, timelines=timelines,
+                           has_accepted_offer=has_accepted_offer,
+                           demo_mode=current_app.config.get("DEMO_MODE", False))
 
 
 @main_bp.route("/jobs/<int:vid>/apply", methods=["POST"])
@@ -227,6 +234,134 @@ def withdraw_application(aid):
     ))
     db.session.commit()
     flash("Your application has been withdrawn.", "success")
+    return redirect(url_for("main.dashboard"))
+
+
+@main_bp.route("/applications/<int:aid>/accept-offer", methods=["POST"])
+@role_required("applicant")
+def accept_offer(aid):
+    csrf_protect()
+    application = db.get_or_404(Application, aid)
+    if application.applicant_id != current_user.id:
+        abort(403)
+
+    accepted = Application.query.filter_by(
+        applicant_id=current_user.id, status="Accepted"
+    ).first()
+    if accepted:
+        flash("You have already accepted an offer. Only one offer can be accepted.", "error")
+        return redirect(url_for("main.dashboard"))
+    if application.status != "Offer":
+        flash("Only an offer can be accepted.", "error")
+        return redirect(url_for("main.dashboard"))
+
+    other_applications = Application.query.filter(
+        Application.applicant_id == current_user.id,
+        Application.id != application.id,
+        Application.status.in_(WITHDRAWABLE_STATUSES),
+    ).all()
+    previous_status = application.status
+    application.status = "Accepted"
+    db.session.add(StatusEvent(
+        application_id=application.id,
+        from_status=previous_status,
+        to_status="Accepted",
+        note="Offer accepted by applicant.",
+        created_by_id=current_user.id,
+    ))
+    withdrawal_note = (
+        f"Application withdrawn because the applicant accepted another offer "
+        f"(offer application #{application.id})."
+    )
+    for other in other_applications:
+        previous_status = other.status
+        other.status = "Withdrawn"
+        db.session.add(StatusEvent(
+            application_id=other.id,
+            from_status=previous_status,
+            to_status="Withdrawn",
+            note=withdrawal_note,
+            created_by_id=current_user.id,
+        ))
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        accepted = Application.query.filter_by(
+            applicant_id=current_user.id, status="Accepted"
+        ).first()
+        if accepted:
+            flash("You have already accepted an offer. Only one offer can be accepted.", "error")
+            return redirect(url_for("main.dashboard"))
+        raise
+
+    flash("Offer accepted. Your other active applications have been withdrawn.", "success")
+    return redirect(url_for("main.dashboard"))
+
+
+@main_bp.route("/applications/<int:aid>/unaccept-offer", methods=["POST"])
+@role_required("applicant")
+def unaccept_offer_demo(aid):
+    if not current_app.config.get("DEMO_MODE", False):
+        abort(404)
+    csrf_protect()
+    application = db.get_or_404(Application, aid)
+    if application.applicant_id != current_user.id:
+        abort(403)
+    if application.status != "Accepted":
+        flash("Only an accepted offer can be reset in demo mode.", "error")
+        return redirect(url_for("main.dashboard"))
+    if application.vacancy.status == "removed":
+        flash("A removed vacancy's offer cannot be reset.", "error")
+        return redirect(url_for("main.dashboard"))
+
+    withdrawal_note = (
+        f"Application withdrawn because the applicant accepted another offer "
+        f"(offer application #{application.id})."
+    )
+    withdrawal_events = (
+        StatusEvent.query.join(Application)
+        .filter(
+            Application.applicant_id == current_user.id,
+            Application.id != application.id,
+            StatusEvent.to_status == "Withdrawn",
+            StatusEvent.created_by_id == current_user.id,
+            StatusEvent.note == withdrawal_note,
+        )
+        .order_by(StatusEvent.id.desc())
+        .all()
+    )
+
+    application.status = "Offer"
+    db.session.add(StatusEvent(
+        application_id=application.id,
+        from_status="Accepted",
+        to_status="Offer",
+        note="Offer acceptance reset for demonstration.",
+        created_by_id=current_user.id,
+    ))
+    restored = 0
+    for event in withdrawal_events:
+        other = event.application
+        if other.status != "Withdrawn":
+            continue
+        latest_event = (StatusEvent.query.filter_by(application_id=other.id)
+                        .order_by(StatusEvent.id.desc()).first())
+        if latest_event is None or latest_event.id != event.id:
+            continue
+        other.status = event.from_status
+        db.session.add(StatusEvent(
+            application_id=other.id,
+            from_status="Withdrawn",
+            to_status=event.from_status,
+            note="Application restored for demonstration after offer acceptance was reset.",
+            created_by_id=current_user.id,
+        ))
+        restored += 1
+
+    db.session.commit()
+    flash(f"Demo reset complete. The offer is available again; {restored} other application(s) were restored.", "success")
     return redirect(url_for("main.dashboard"))
 
 
