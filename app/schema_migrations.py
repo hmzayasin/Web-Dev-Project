@@ -20,6 +20,10 @@ def upgrade_schema(engine):
             "status_before_hidden": "VARCHAR(20)",
             "hidden_by_employer_suspension": "BOOLEAN NOT NULL DEFAULT 0",
         },
+        "outbox_email": {
+            "claim_token": "VARCHAR(36)",
+            "claimed_until": "DATETIME",
+        },
     }
 
     with engine.begin() as connection:

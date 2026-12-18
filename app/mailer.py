@@ -3,17 +3,20 @@
 Every email is first written to the OutboxEmail table in the SAME database transaction as the
 change that caused it (the "transactional outbox" pattern). So:
   * an email is never sent for a change that was rolled back, and
-  * an email is never lost because the mail server was down: it stays pending and is retried.
+  * an email stays pending when the mail server is down and is retried up to five times.
 
 Delivery: if MAIL_SERVER is configured (see config.py / README), pending emails are sent over SMTP
 after each request and with  flask --app run send-emails . Without a mail server (the default for
 the demo) emails are only stored, and an admin can read them on the Outbox page.
 """
 import smtplib
+from datetime import timedelta
 from email.message import EmailMessage
+from uuid import uuid4
 
 import click
 from flask import Blueprint, current_app, render_template
+from sqlalchemy import select, update
 
 from app import db
 from app.main import role_required
@@ -33,6 +36,8 @@ class OutboxEmail(db.Model):
     sent_at = db.Column(db.DateTime)
     attempts = db.Column(db.Integer, default=0)
     last_error = db.Column(db.Text)
+    claim_token = db.Column(db.String(36), index=True)
+    claimed_until = db.Column(db.DateTime, index=True)
 
 
 def deliverable(address):
@@ -50,15 +55,65 @@ def queue_email(to_address, subject, body, kind="notification", session=None):
 
 
 def deliver_pending(limit=20):
-    """Send pending emails over SMTP. Returns how many were sent (0 when no mail server is set)."""
+    """Lease and send pending emails over SMTP; expired claims can be retried."""
     config = current_app.config
     if not config.get("MAIL_SERVER"):
         return 0
-    pending = (OutboxEmail.query.filter(OutboxEmail.sent_at.is_(None), OutboxEmail.attempts < 5)
-               .order_by(OutboxEmail.id).limit(limit).all())
+
+    now = utcnow()
+    claim_token = str(uuid4())
+    claim_expiry = now + timedelta(seconds=config.get("MAIL_LEASE_SECONDS", 300))
+    available = db.or_(
+        OutboxEmail.claim_token.is_(None),
+        OutboxEmail.claimed_until <= now,
+    )
+    candidates = (select(OutboxEmail.id)
+                  .where(OutboxEmail.sent_at.is_(None), OutboxEmail.attempts < 5, available)
+                  .order_by(OutboxEmail.id).limit(limit))
+    db.session.execute(
+        update(OutboxEmail)
+        .where(
+            OutboxEmail.id.in_(candidates),
+            OutboxEmail.sent_at.is_(None),
+            OutboxEmail.attempts < 5,
+            available,
+        )
+        .values(
+            claim_token=claim_token,
+            claimed_until=claim_expiry,
+            attempts=OutboxEmail.attempts + 1,
+        )
+    )
+    db.session.commit()
+    pending = (OutboxEmail.query.filter_by(claim_token=claim_token)
+               .order_by(OutboxEmail.id).all())
     if not pending:
         return 0
+
     sent = 0
+
+    def release(email_id, error):
+        db.session.execute(
+            update(OutboxEmail)
+            .where(OutboxEmail.id == email_id, OutboxEmail.claim_token == claim_token)
+            .values(claim_token=None, claimed_until=None, last_error=str(error)[:500])
+        )
+        db.session.commit()
+
+    def renew(email_id):
+        now = utcnow()
+        result = db.session.execute(
+            update(OutboxEmail)
+            .where(
+                OutboxEmail.id == email_id,
+                OutboxEmail.claim_token == claim_token,
+                OutboxEmail.claimed_until > now,
+            )
+            .values(claimed_until=now + timedelta(seconds=config.get("MAIL_LEASE_SECONDS", 300)))
+        )
+        db.session.commit()
+        return result.rowcount == 1
+
     try:
         with smtplib.SMTP(config["MAIL_SERVER"], config.get("MAIL_PORT", 587), timeout=10) as smtp:
             if config.get("MAIL_USE_TLS", True):
@@ -66,22 +121,27 @@ def deliver_pending(limit=20):
             if config.get("MAIL_USERNAME"):
                 smtp.login(config["MAIL_USERNAME"], config.get("MAIL_PASSWORD") or "")
             for email in pending:
+                if not renew(email.id):
+                    continue
                 message = EmailMessage()
                 message["From"], message["To"], message["Subject"] = config["MAIL_FROM"], email.to_address, email.subject
                 message.set_content(email.body)
-                email.attempts = (email.attempts or 0) + 1
                 try:
                     smtp.send_message(message)
-                    email.sent_at, email.last_error = utcnow(), None
-                    sent += 1
                 except smtplib.SMTPException as error:
-                    email.last_error = str(error)[:500]
+                    release(email.id, error)
+                    continue
+                db.session.execute(
+                    update(OutboxEmail)
+                    .where(OutboxEmail.id == email.id, OutboxEmail.claim_token == claim_token)
+                    .values(sent_at=utcnow(), last_error=None, claim_token=None, claimed_until=None)
+                )
+                db.session.commit()
+                sent += 1
     except (OSError, smtplib.SMTPException) as error:      # server down: keep them pending for next time
         current_app.logger.warning("Email delivery failed: %s", error)
         for email in pending:
-            email.attempts = (email.attempts or 0) + 1
-            email.last_error = str(error)[:500]
-    db.session.commit()
+            release(email.id, error)
     return sent
 
 

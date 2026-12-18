@@ -96,6 +96,7 @@ The demo uses session-backed CSRF tokens, including for JSON status updates. For
   $env:MAIL_FROM = "InRole <you@gmail.com>"
   ```
   Pending emails can also be sent with `flask --app run send-emails`.
+  Workers atomically lease pending rows before sending; a crashed worker's claim becomes retryable after `MAIL_LEASE_SECONDS` (300 seconds by default). Delivery uses **at-least-once retry semantics**, capped at five attempts, so eventual delivery is not guaranteed. SMTP cannot provide exactly-once delivery: if the server accepts a message and the process crashes before recording it as sent, a retry may deliver a duplicate. The current SMTP transport has no idempotency-key API. If an API-based provider with idempotency support is adopted, use the stable outbox row ID as its idempotency key.
 - **Forgot password:** the log-in page links to a reset form. Without a mail server, open the reset email from the admin Outbox page during a demo.
 
 ## Security rules every page follows

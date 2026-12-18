@@ -1,6 +1,7 @@
 """Tests for Mahad's extensions: email notifications (F21), forgot password, interview booking (F17, R7),
 private messages (F18, R9) and reviewer assignment (F19)."""
 import re
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -152,6 +153,66 @@ def test_emails_stay_pending_when_the_mail_server_is_down(app, monkeypatch):
         assert deliver_pending() == 0
         email = OutboxEmail.query.filter_by(to_address="someone@example.com").one()
         assert email.sent_at is None and "connection refused" in email.last_error
+
+
+def test_concurrent_workers_do_not_send_an_email_twice(app, monkeypatch):
+    entered_send = threading.Event()
+    finish_send = threading.Event()
+    worker_results = []
+    worker_errors = []
+
+    class BlockingSMTP(FakeSMTP):
+        def send_message(self, message):
+            FakeSMTP.sent.append(message)
+            entered_send.set()
+            if not finish_send.wait(timeout=5):
+                raise TimeoutError("test SMTP send was not released")
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP", BlockingSMTP)
+    app.config["MAIL_SERVER"] = "smtp.example.com"
+    FakeSMTP.sent = []
+    with app.app_context():
+        mailer.queue_email("someone@example.com", "Hello", "Body")
+        db.session.commit()
+
+    def first_worker():
+        try:
+            with app.app_context():
+                worker_results.append(deliver_pending())
+        except Exception as error:
+            worker_errors.append(error)
+
+    worker = threading.Thread(target=first_worker)
+    worker.start()
+    try:
+        assert entered_send.wait(timeout=5)
+        with app.app_context():
+            assert deliver_pending() == 0
+    finally:
+        finish_send.set()
+        worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert not worker_errors
+    assert worker_results == [1]
+    assert len(FakeSMTP.sent) == 1
+
+
+def test_expired_outbox_claim_can_be_retried(app, monkeypatch):
+    monkeypatch.setattr(mailer.smtplib, "SMTP", FakeSMTP)
+    app.config["MAIL_SERVER"] = "smtp.example.com"
+    FakeSMTP.sent = []
+    with app.app_context():
+        email = mailer.queue_email("someone@example.com", "Hello", "Body")
+        email.claim_token = "abandoned-worker"
+        email.claimed_until = utcnow() - timedelta(seconds=1)
+        db.session.commit()
+
+        assert deliver_pending() == 1
+        email = OutboxEmail.query.filter_by(to_address="someone@example.com").one()
+        assert email.sent_at is not None
+        assert email.claim_token is None
+        assert len(FakeSMTP.sent) == 1
 
 
 def test_without_a_mail_server_nothing_is_sent(app):

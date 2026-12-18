@@ -34,3 +34,18 @@ def test_upgrade_adds_moderation_columns_to_existing_vacancy_table():
         assert upload_version == 0
     finally:
         engine.dispose()
+
+
+def test_upgrade_adds_outbox_claim_columns_to_existing_table():
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE TABLE outbox_email (id INTEGER PRIMARY KEY, attempts INTEGER)"
+            ))
+        upgrade_schema(engine)
+        columns = {column["name"] for column in inspect(engine).get_columns("outbox_email")}
+        assert {"claim_token", "claimed_until"} <= columns
+        upgrade_schema(engine)
+    finally:
+        engine.dispose()

@@ -29,6 +29,7 @@ class Config:
     MAIL_USERNAME = os.environ.get("MAIL_USERNAME")
     MAIL_PASSWORD = os.environ.get("MAIL_PASSWORD")
     MAIL_FROM = os.environ.get("MAIL_FROM", "InRole <no-reply@inrole.local>")
+    MAIL_LEASE_SECONDS = int(os.environ.get("MAIL_LEASE_SECONDS", "300"))
     PASSWORD_RESET_MINUTES = 60
     PASSWORD_RESETS_PER_HOUR = 3
     # interview booking (app/interviews.py)
