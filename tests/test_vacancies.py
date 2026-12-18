@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 from app import db
 from app.models import Application, Employer, User, Vacancy
+from app.seed_vacancies import seed_showcase_vacancies
 
 from .conftest import login, logout, post
 
@@ -45,6 +46,22 @@ def test_server_side_filters_and_sort(client):
 
 def test_home_only_shows_public_vacancies(client):
     assert "Sales Trainee" not in client.get("/").get_data(as_text=True)
+
+
+def test_home_shows_more_idempotently_seeded_public_jobs(app, client):
+    titles = (
+        "Product Designer",
+        "QA Automation Engineer",
+        "Cloud Support Engineer",
+        "People Operations Coordinator",
+    )
+    html = client.get("/").get_data(as_text=True)
+    assert all(title in html for title in titles)
+    assert html.count('class="job"') == 6
+
+    with app.app_context():
+        seed_showcase_vacancies()
+        assert all(Vacancy.query.filter_by(title=title).count() == 1 for title in titles)
 
 
 # ---------------- F6: detail page ----------------

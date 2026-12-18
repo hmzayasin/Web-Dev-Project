@@ -89,3 +89,39 @@ def seed_vacancies():
         db.session.add(Application(vacancy_id=third.id, applicant_id=demo_applicant.id,
                                    status="Shortlisted", created_at=now - timedelta(days=2)))
     db.session.commit()
+
+
+SHOWCASE_VACANCIES = (
+    ("Product Designer", "Dublin / Hybrid", "Full-time", 28,
+     "Shape clear, accessible experiences for applicants and recruiters. Work with product and engineering to prototype ideas, test them with users and refine the details."),
+    ("QA Automation Engineer", "Remote", "Full-time", 21,
+     "Help us ship reliable web features by building useful automated tests, investigating defects and collaborating with developers throughout delivery."),
+    ("Cloud Support Engineer", "Cork / Hybrid", "Graduate", 35,
+     "Support the services behind our recruitment platform. Learn cloud operations, investigate incidents and improve monitoring and deployment processes."),
+    ("People Operations Coordinator", "Dublin", "Part-time", 18,
+     "Coordinate welcoming candidate and employee experiences, support recruitment administration and help the team keep people processes organised."),
+)
+
+
+def seed_showcase_vacancies():
+    """Add homepage demo jobs without duplicating them in an existing database."""
+    north = Employer.query.filter_by(name="Northstar Technologies").first()
+    if north is None:
+        return
+
+    today, now = local_today(), utcnow()
+    for title, location, job_type, closing_days, description in SHOWCASE_VACANCIES:
+        exists = Vacancy.query.filter_by(employer_id=north.id, title=title).first()
+        if exists:
+            continue
+        db.session.add(Vacancy(
+            employer_id=north.id,
+            title=title,
+            location=location,
+            job_type=job_type,
+            status="open",
+            closing_date=today + timedelta(days=closing_days),
+            description=description,
+            created_at=now,
+        ))
+    db.session.commit()

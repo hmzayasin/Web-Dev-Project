@@ -9,7 +9,7 @@ from app import db
 from app.application_rules import MAX_STATUS_NOTE_LENGTH, STATUS_TRANSITIONS, is_withdrawable, validate_status_change
 from app.apply_window import check_apply_window
 from app.csrf import csrf_protect
-from app.cv_files import copy_profile_cv, cv_exists, remove_cv, save_application_cv, validate_cv_upload
+from app.cv_files import copy_profile_cv, cv_exists, remove_cv, save_application_cv, store_cv, validate_cv_upload
 from app.models import Vacancy,User,Application,Employer,StatusEvent
 from app.vacancy_rules import clean_page
 main_bp=Blueprint("main",__name__)
@@ -24,7 +24,7 @@ def role_required(*roles):
     return deco
 @main_bp.route("/")
 def home():
-    vacancies=Vacancy.public_query().order_by(Vacancy.created_at.desc()).limit(3).all()
+    vacancies=Vacancy.public_query().order_by(Vacancy.created_at.desc(), Vacancy.id.desc()).limit(6).all()
     return render_template("home.html",vacancies=vacancies)
 @main_bp.route("/jobs")
 def jobs():
@@ -105,13 +105,13 @@ def apply(vid):
             flash("Choose a CV file to upload, or send your profile CV instead.", "error")
             return redirect(url_for("main.vacancy_detail", vid=vid))
         try:
-            stored_cv = save_application_cv(upload, current_user.id)
+            stored_cv, cv_error = save_application_cv(upload, current_user.id)
         except OSError:
             current_app.logger.exception("Unable to save application CV for user %s", current_user.id)
             flash("The CV could not be saved. Please try again.", "error")
             return redirect(url_for("main.vacancy_detail", vid=vid))
         if stored_cv is None:
-            flash(validate_cv_upload(upload)[1] or "Upload a PDF, DOC or DOCX file.", "error")
+            flash(cv_error or "Upload a PDF, DOC or DOCX file.", "error")
             return redirect(url_for("main.vacancy_detail", vid=vid))
     else:
         if not cv_exists(current_user.cv_filename):
@@ -318,14 +318,16 @@ def profile():
             flash("The CV upload could not be started. Please try again.", "error")
             return redirect(url_for("main.profile"))
 
-        stored=f"user_{current_user.id}_{uuid4().hex}.{ext}"
-        upload_folder=Path(current_app.config["UPLOAD_FOLDER"])
+        # stage -> validate the whole file -> move into place (app/cv_files.py). The current CV is
+        # untouched until _activate_cv_upload below succeeds.
         try:
-            f.save(upload_folder/stored)
+            stored, error = store_cv(f, current_user.id, "user")
         except OSError:
             current_app.logger.exception("Unable to save CV for user %s", current_user.id)
-            _remove_cv_file(stored)
             flash("The CV could not be saved. Please try again.", "error")
+            return redirect(url_for("main.profile"))
+        if error:
+            flash(error,"error")
             return redirect(url_for("main.profile"))
         try:
             activated, previous_filename = _activate_cv_upload(current_user.id, generation, stored)

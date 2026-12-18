@@ -5,7 +5,7 @@ from app import db
 from app.main import _activate_cv_upload, _reserve_cv_upload
 from app.models import User
 
-from .conftest import csrf, login
+from .conftest import csrf, login, pdf_file
 
 
 # CV upload fix (S): Confirm a newer upload wins when requests overlap.
@@ -35,7 +35,7 @@ def test_profile_uploads_use_unique_files_and_replace_active_cv(app, client):
 
     first = client.post(
         "/profile",
-        data={"cv": (BytesIO(b"%PDF-1.4 first CV"), "candidate.pdf"), "csrf_token": csrf(client)},
+        data={"cv": (BytesIO(pdf_file(b"first CV")), "candidate.pdf"), "csrf_token": csrf(client)},
         content_type="multipart/form-data",
     )
     assert first.status_code == 302
@@ -43,11 +43,11 @@ def test_profile_uploads_use_unique_files_and_replace_active_cv(app, client):
         user = User.query.filter_by(email="applicant@inrole.demo").one()
         first_filename = user.cv_filename
         upload_folder = Path(app.config["UPLOAD_FOLDER"])
-        assert (upload_folder / first_filename).read_bytes() == b"%PDF-1.4 first CV"
+        assert (upload_folder / first_filename).read_bytes() == pdf_file(b"first CV")
 
     second = client.post(
         "/profile",
-        data={"cv": (BytesIO(b"%PDF-1.4 new CV"), "candidate.pdf"), "csrf_token": csrf(client)},
+        data={"cv": (BytesIO(pdf_file(b"new CV")), "candidate.pdf"), "csrf_token": csrf(client)},
         content_type="multipart/form-data",
     )
     assert second.status_code == 302
@@ -56,4 +56,4 @@ def test_profile_uploads_use_unique_files_and_replace_active_cv(app, client):
         assert user.cv_filename != first_filename
         assert user.cv_upload_version == 2
         assert not (upload_folder / first_filename).exists()
-        assert (upload_folder / user.cv_filename).read_bytes() == b"%PDF-1.4 new CV"
+        assert (upload_folder / user.cv_filename).read_bytes() == pdf_file(b"new CV")

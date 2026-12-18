@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app import db
+from app import create_app, db
 from app import mailer
 from app.assignments import ReviewerAssignment
 from app.interviews import InterviewSlot
@@ -59,6 +59,13 @@ def json_status(client, application_id, status, note=""):
 def logged_in(client):
     with client.session_transaction() as session:
         return session.get("_user_id")
+
+
+def send_message(client, application_id, body, idempotency_key, follow_redirects=False):
+    return post(client, f"/applications/{application_id}/messages", {
+        "body": body,
+        "idempotency_key": idempotency_key,
+    }, follow_redirects=follow_redirects)
 
 
 # =============================== F21 notifications ===============================
@@ -397,7 +404,7 @@ def test_other_employers_cannot_see_the_interview_calendar(app, client):
 def test_applicant_and_recruiter_exchange_messages(app, client):
     application_id = aid(app, "applicant@inrole.demo", "Frontend Developer Intern")
     login(client, "applicant@inrole.demo")
-    post(client, f"/applications/{application_id}/messages", {"body": "Is the role open to part-time?"})
+    send_message(client, application_id, "Is the role open to part-time?", "applicant-message-key-0001")
     assert emails_to(app, "recruiter@inrole.demo", "New message")
     logout(client)
     login(client, "recruiter@inrole.demo")
@@ -407,7 +414,7 @@ def test_applicant_and_recruiter_exchange_messages(app, client):
     assert "Is the role open to part-time?" in thread
     with app.app_context():
         assert Message.query.filter_by(application_id=application_id).one().read_at is not None
-    post(client, f"/applications/{application_id}/messages", {"body": "Yes, 3 days a week works."})
+    send_message(client, application_id, "Yes, 3 days a week works.", "recruiter-message-key-0001")
     assert emails_to(app, "applicant@inrole.demo", "New message")
 
 
@@ -422,18 +429,109 @@ def test_messages_are_private(app, client, email):
 def test_closed_application_is_read_only(app, client):
     rejected = aid(app, "candidate08@inrole.demo", "Graduate Software Developer")
     login(client, "candidate08@inrole.demo")
-    post(client, f"/applications/{rejected}/messages", {"body": "Can you reconsider?"})
+    send_message(client, rejected, "Can you reconsider?", "closed-message-key-000001")
     with app.app_context():
         assert Message.query.filter_by(application_id=rejected).count() == 0
+
+
+def test_message_form_includes_an_idempotency_key(app, client):
+    application_id = aid(app, "applicant@inrole.demo", "Frontend Developer Intern")
+    login(client, "applicant@inrole.demo")
+
+    html = client.get(f"/applications/{application_id}/messages").get_data(as_text=True)
+    assert 'name="idempotency_key"' in html
+    assert "data-message-idempotency-key" in html
+    assert "js/messages.js" in html
+
+
+def test_message_without_idempotency_key_is_rejected(app, client):
+    application_id = aid(app, "applicant@inrole.demo", "Frontend Developer Intern")
+    login(client, "applicant@inrole.demo")
+
+    response = post(client, f"/applications/{application_id}/messages", {"body": "Hello"})
+    assert response.status_code == 302
+    with app.app_context():
+        assert Message.query.filter_by(application_id=application_id).count() == 0
+        assert OutboxEmail.query.filter_by(kind="message").count() == 0
 
 
 @pytest.mark.parametrize("body", ["", "   ", "x" * 2001])
 def test_empty_or_too_long_messages_are_refused(app, client, body):
     application_id = aid(app, "applicant@inrole.demo", "Frontend Developer Intern")
     login(client, "applicant@inrole.demo")
-    post(client, f"/applications/{application_id}/messages", {"body": body})
+    send_message(client, application_id, body, "invalid-message-key-0001")
     with app.app_context():
         assert Message.query.count() == 0
+
+
+def test_message_retry_with_same_key_does_not_duplicate_message_or_email(app, client):
+    application_id = aid(app, "applicant@inrole.demo", "Frontend Developer Intern")
+    key = "retry-message-key-000001"
+    login(client, "applicant@inrole.demo")
+
+    send_message(client, application_id, "Is the role open to part-time?", key)
+    send_message(client, application_id, "Is the role open to part-time?", key)
+
+    with app.app_context():
+        messages = Message.query.filter_by(
+            application_id=application_id, idempotency_key=key
+        ).all()
+        assert len(messages) == 1
+        assert OutboxEmail.query.filter_by(
+            to_address="recruiter@inrole.demo",
+            kind="message",
+        ).count() == 1
+
+
+def test_reusing_message_key_with_different_content_is_rejected(app, client):
+    application_id = aid(app, "applicant@inrole.demo", "Frontend Developer Intern")
+    key = "conflicting-message-key-01"
+    login(client, "applicant@inrole.demo")
+
+    send_message(client, application_id, "First message", key)
+    response = send_message(client, application_id, "Different message", key, follow_redirects=True)
+    assert b"already used for different content" in response.data
+
+    with app.app_context():
+        messages = Message.query.filter_by(
+            application_id=application_id, idempotency_key=key
+        ).all()
+        assert len(messages) == 1
+        assert messages[0].body == "First message"
+        assert OutboxEmail.query.filter_by(kind="message").count() == 1
+
+
+def test_concurrent_duplicate_message_requests_create_one_message_and_notification(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    upload_folder = tmp_path / "uploads"
+    upload_folder.mkdir()
+    database_path = (tmp_path / "concurrent-messages.sqlite").as_posix()
+    concurrent_app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{database_path}",
+        "UPLOAD_FOLDER": str(upload_folder),
+    })
+    application_id = aid(concurrent_app, "applicant@inrole.demo", "Frontend Developer Intern")
+
+    clients = [concurrent_app.test_client(), concurrent_app.test_client()]
+    for client in clients:
+        login(client, "applicant@inrole.demo")
+
+    barrier = Barrier(2)
+
+    def submit(client):
+        barrier.wait(timeout=5)
+        return send_message(client, application_id, "Same request", "simultaneous-message-key")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(submit, clients))
+    assert all(response.status_code == 302 for response in responses)
+
+    with concurrent_app.app_context():
+        assert Message.query.filter_by(idempotency_key="simultaneous-message-key").count() == 1
+        assert OutboxEmail.query.filter_by(kind="message").count() == 1
 
 
 # =============================== F19 reviewer assignment ===============================

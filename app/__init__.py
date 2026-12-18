@@ -10,7 +10,7 @@ def create_app(test_config=None):
     app = Flask(__name__)
     app.config.from_object(Config)
     if test_config: app.config.update(test_config)
-    Path(app.config["UPLOAD_FOLDER"]).mkdir(exist_ok=True)
+    Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
     Path(app.instance_path).mkdir(exist_ok=True)
     db.init_app(app); login_manager.init_app(app)
     from app.models import User, Employer, Vacancy
@@ -25,6 +25,7 @@ def create_app(test_config=None):
     from app.team import team_bp
     from app.account import account_bp
     from app.retention import init_retention, purge_expired_cvs
+    from app.upload_reconcile import init_reconcile, reconcile_on_startup
     from app.mailer import mail_bp, init_mail
     from app.notifications import init_notifications
     from app.interviews import interviews_bp, init_interviews, seed_interview_slots
@@ -35,7 +36,7 @@ def create_app(test_config=None):
     app.register_blueprint(moderation_bp)
     app.register_blueprint(saved_bp); init_saved(app)
     init_apply_window(app)
-    app.register_blueprint(team_bp); app.register_blueprint(account_bp); init_retention(app)
+    app.register_blueprint(team_bp); app.register_blueprint(account_bp); init_retention(app); init_reconcile(app)
     for blueprint in (mail_bp, interviews_bp, messages_bp, assignments_bp):
         app.register_blueprint(blueprint)
     init_mail(app); init_notifications(); init_interviews(); init_messages(app)
@@ -63,8 +64,10 @@ def create_app(test_config=None):
                 Vacancy(employer_id=employer.id,title="Junior Data Analyst",location="Dublin",job_type="Full-time",description="Turn data into useful insights and support better decisions.",status="open"),
                 Vacancy(employer_id=employer.id,title="Frontend Developer Intern",location="Remote",job_type="Internship",description="Help create accessible and engaging user experiences.",status="open")])
             db.session.commit()
-        from app.seed_vacancies import seed_vacancies
+        from app.seed_vacancies import seed_showcase_vacancies, seed_vacancies
         seed_vacancies()
+        seed_showcase_vacancies()
         purge_expired_cvs()          # CV retention rule (app/retention.py)
+        reconcile_on_startup(app)    # remove old orphaned CV files (app/upload_reconcile.py)
         seed_interview_slots()       # demo interview times (app/interviews.py)
     return app

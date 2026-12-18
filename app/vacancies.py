@@ -9,11 +9,13 @@ from datetime import date
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app import db
 from app.application_rules import STATUS_TRANSITIONS
 from app import vacancy_rules as rules
+from app import idempotency
 from app.csrf import csrf_protect
 from app.main import role_required
 from app.models import Application, DecisionTemplate, ReviewerFeedback, User, Vacancy
@@ -94,6 +96,32 @@ def manage():
 
 
 # ---- F4: create -------------------------------------------------------------
+CONFLICT_MESSAGE = ("This form was already used to create a different vacancy, so nothing new was saved. "
+                    "Check your vacancies, or open a fresh New vacancy form.")
+
+
+def _form_page(form, status=200):
+    form = dict(form)
+    form.setdefault("idempotency_key", idempotency.new_key())     # one key per form shown
+    return render_template("vacancy_form.html", form=form, mode="new",
+                           job_types=rules.JOB_TYPES, vacancy=None), status
+
+
+def _replay(record):
+    """A retry of a create that already succeeded: return the original vacancy, create nothing."""
+    flash(f"\"{record.vacancy.title}\" was already saved, so no duplicate was created.", "success")
+    response = redirect(url_for("vacancies.manage"))
+    response.headers["Idempotency-Replayed"] = "true"
+    response.headers["X-Vacancy-Id"] = str(record.vacancy_id)
+    return response
+
+
+def _conflict(form):
+    flash(CONFLICT_MESSAGE, "error")
+    page, status = _form_page({k: v for k, v in form.items() if k != "idempotency_key"}, 409)
+    return page, status
+
+
 @vacancies_bp.route("/new", methods=["GET", "POST"])
 @role_required("recruiter")
 def create():
@@ -101,12 +129,21 @@ def create():
         abort(403)
     if request.method == "POST":
         action = request.form.get("action", "save")
+        key, key_error = idempotency.read_key(request)
+        if key_error:
+            flash(key_error, "error")
+            return _form_page({k: v for k, v in request.form.items() if k != "idempotency_key"}, 400)
         clean, errors = rules.validate_vacancy(request.form, require_future=(action == "publish"))
         if errors:
             for message in errors:
                 flash(message, "error")
-            return render_template("vacancy_form.html", form=request.form, mode="new",
-                                   job_types=rules.JOB_TYPES, vacancy=None), 400
+            return _form_page(request.form, 400)          # same key kept: nothing was created yet
+        fingerprint = idempotency.fingerprint(clean, action) if key else None
+        if key:
+            earlier = idempotency.find(current_user.id, key)
+            if earlier is not None:
+                return _replay(earlier) if earlier.fingerprint == fingerprint else _conflict(request.form)
+
         vacancy = Vacancy(employer_id=current_user.employer_id, status=rules.DRAFT,
                           title=clean["title"], location=clean["location"],
                           job_type=clean["job_type"], description=clean["description"],
@@ -117,16 +154,30 @@ def create():
                 rules.DRAFT, "publish", employer_verified=_employer_verified(),
                 closing_date=vacancy.closing_date)
             if error:
-                flash("Saved as a draft. " + error, "error")
+                message = ("Saved as a draft. " + error, "error")
             else:
                 vacancy.status = new_status
-                flash("Vacancy published.", "success")
+                message = ("Vacancy published.", "success")
         else:
-            flash("Draft saved.", "success")
-        db.session.commit()
-        return redirect(url_for("vacancies.manage"))
-    return render_template("vacancy_form.html", form={"job_type": "Full-time"}, mode="new",
-                           job_types=rules.JOB_TYPES, vacancy=None)
+            message = ("Draft saved.", "success")
+        if key:
+            db.session.flush()                                   # gives the vacancy its id
+            db.session.add(idempotency.VacancyCreateRequest(user_id=current_user.id, key=key,
+                                                            fingerprint=fingerprint, vacancy_id=vacancy.id))
+        try:
+            db.session.commit()                                  # vacancy + key saved together, or neither
+        except IntegrityError:
+            # another copy of this request won the race and committed first: answer as a retry
+            db.session.rollback()
+            earlier = idempotency.find(current_user.id, key) if key else None
+            if earlier is None:
+                raise
+            return _replay(earlier) if earlier.fingerprint == fingerprint else _conflict(request.form)
+        flash(*message)
+        response = redirect(url_for("vacancies.manage"))
+        response.headers["X-Vacancy-Id"] = str(vacancy.id)
+        return response
+    return _form_page({"job_type": "Full-time"})
 
 
 # ---- F4: edit ---------------------------------------------------------------

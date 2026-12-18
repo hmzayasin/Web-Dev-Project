@@ -11,7 +11,10 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL", f"sqlite:///{BASE/'instance'/'inrole.db'}")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     MAX_CONTENT_LENGTH = 5 * 1024 * 1024
-    UPLOAD_FOLDER = str(BASE / "private_uploads")
+    # Private CV storage. In deployment this MUST be a persistent, backed-up volume outside the web root
+    # (see "Deployment: private storage and backups" in the README).
+    UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER", str(BASE / "private_uploads"))
+    CV_ORPHAN_GRACE_HOURS = 24        # unreferenced CV files younger than this are never removed
     # one timezone for showing times and deciding deadlines (see app/timeutil.py)
     APP_TIMEZONE = os.environ.get("APP_TIMEZONE", "Asia/Shanghai")
     JOBS_PER_PAGE = 9
