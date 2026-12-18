@@ -88,3 +88,10 @@ form.inline{display:inline}.link-btn{background:none;border:0;padding:0;cursor:p
 .timeline p{margin:4px 0 0;color:var(--muted)}
 
 @media(max-width:580px){.facts{grid-template-columns:1fr}.form .two{grid-template-columns:1fr}.filter-row label{flex:1 1 140px}.stage{flex:1 1 90px}.toolbar input{min-width:0;flex:1 1 100%}.application-row{grid-template-columns:1fr}.timeline{grid-column:1}}
+/* header buttons are links: keep their own colour (the .nav-right a rule made "Get started" grey on blue) */
+.nav-right a.btn{color:#fff}.nav-right a.btn.outline{color:var(--navy)}
+.dashhead>a{display:block;margin-bottom:8px}
+/* moderation rows: reason box and buttons line up */
+.listrow form{display:flex;align-items:center;gap:8px;margin:0}
+.listrow input[name=reason]{padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:12px 'DM Sans',Arial,sans-serif;min-width:210px}
+.listrow .btn{white-space:nowrap}

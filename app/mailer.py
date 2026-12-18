@@ -12,6 +12,7 @@ the demo) emails are only stored, and an admin can read them on the Outbox page.
 import smtplib
 from datetime import timedelta
 from email.message import EmailMessage
+from email.utils import parseaddr
 from uuid import uuid4
 
 import click
@@ -23,6 +24,9 @@ from app.main import role_required
 from app.timeutil import utcnow
 
 mail_bp = Blueprint("mail", __name__)
+
+
+MAX_ATTEMPTS = 5          # an email is tried at most this many times
 
 
 class OutboxEmail(db.Model):
@@ -54,6 +58,17 @@ def queue_email(to_address, subject, body, kind="notification", session=None):
     return email
 
 
+def idempotency_key(email):
+    """One stable id per outbox row, identical on every delivery attempt of that email.
+
+    Plain SMTP has no idempotency-key API, so exactly-once delivery is impossible: if the server
+    accepts a message and this process dies before recording it as sent, the retry is a duplicate.
+    Sending the SAME Message-ID on every attempt lets mail servers and clients recognise and drop
+    that duplicate. An API-based provider with idempotency support should be given this key.
+    """
+    return f"outbox-{email.id}"
+
+
 def deliver_pending(limit=20):
     """Lease and send pending emails over SMTP; expired claims can be retried."""
     config = current_app.config
@@ -68,14 +83,14 @@ def deliver_pending(limit=20):
         OutboxEmail.claimed_until <= now,
     )
     candidates = (select(OutboxEmail.id)
-                  .where(OutboxEmail.sent_at.is_(None), OutboxEmail.attempts < 5, available)
+                  .where(OutboxEmail.sent_at.is_(None), OutboxEmail.attempts < MAX_ATTEMPTS, available)
                   .order_by(OutboxEmail.id).limit(limit))
     db.session.execute(
         update(OutboxEmail)
         .where(
             OutboxEmail.id.in_(candidates),
             OutboxEmail.sent_at.is_(None),
-            OutboxEmail.attempts < 5,
+            OutboxEmail.attempts < MAX_ATTEMPTS,
             available,
         )
         .values(
@@ -126,18 +141,22 @@ def deliver_pending(limit=20):
                 message = EmailMessage()
                 message["From"], message["To"], message["Subject"] = config["MAIL_FROM"], email.to_address, email.subject
                 message.set_content(email.body)
+                domain = parseaddr(config["MAIL_FROM"])[1].rpartition("@")[2] or "inrole.local"
+                message["Message-ID"] = f"<{idempotency_key(email)}@{domain}>"
+                message["X-InRole-Outbox-Id"] = idempotency_key(email)
                 try:
                     smtp.send_message(message)
                 except smtplib.SMTPException as error:
                     release(email.id, error)
                     continue
-                db.session.execute(
+                recorded = db.session.execute(
                     update(OutboxEmail)
                     .where(OutboxEmail.id == email.id, OutboxEmail.claim_token == claim_token)
                     .values(sent_at=utcnow(), last_error=None, claim_token=None, claimed_until=None)
                 )
                 db.session.commit()
-                sent += 1
+                if recorded.rowcount == 1:      # 0 means our lease ran out and another worker owns it now
+                    sent += 1
     except (OSError, smtplib.SMTPException) as error:      # server down: keep them pending for next time
         current_app.logger.warning("Email delivery failed: %s", error)
         for email in pending:
@@ -149,7 +168,8 @@ def deliver_pending(limit=20):
 @role_required("admin")
 def outbox():
     emails = OutboxEmail.query.order_by(OutboxEmail.id.desc()).limit(100).all()
-    return render_template("outbox.html", emails=emails, mail_server=current_app.config.get("MAIL_SERVER"))
+    return render_template("outbox.html", emails=emails, now=utcnow(),
+                           max_attempts=MAX_ATTEMPTS, mail_server=current_app.config.get("MAIL_SERVER"))
 
 
 def init_mail(app):

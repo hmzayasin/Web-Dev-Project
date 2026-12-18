@@ -57,7 +57,7 @@ Remove-Item instance\inrole.db
 - Vacancies hidden by employer suspensions made before this update have no saved origin status, so they remain hidden after unsuspension and must be restored by an administrator.
 
 ## Important prototype limits
-This is a **rough working prototype**, not a production recruitment platform. The demo supports the foundation, vacancy management, CV-backed applications, applicant timelines, recruiter status updates, reviewer feedback, reporting and administrator moderation. Email notifications, interview booking and messaging are not implemented.
+This is a **rough working prototype**, not a production recruitment platform. The demo supports the foundation, vacancy management, CV-backed applications, applicant timelines, recruiter status updates, reviewer feedback, reporting and administrator moderation, plus interview booking, private messaging, reviewer assignment, email notifications, password reset and applicant offer acceptance (one accepted offer per applicant).
 
 The demo uses session-backed CSRF tokens, including for JSON status updates. For production, strengthen secret management and add operational controls such as rate limiting and audit retention. CV access is restricted to the applicant, an administrator, or recruiter/reviewer staff belonging to the application's vacancy owner.
 
@@ -97,7 +97,7 @@ The demo uses session-backed CSRF tokens, including for JSON status updates. For
   $env:MAIL_FROM = "InRole <you@gmail.com>"
   ```
   Pending emails can also be sent with `flask --app run send-emails`.
-  Workers atomically lease pending rows before sending; a crashed worker's claim becomes retryable after `MAIL_LEASE_SECONDS` (300 seconds by default). Delivery uses **at-least-once retry semantics**, capped at five attempts, so eventual delivery is not guaranteed. SMTP cannot provide exactly-once delivery: if the server accepts a message and the process crashes before recording it as sent, a retry may deliver a duplicate. The current SMTP transport has no idempotency-key API. If an API-based provider with idempotency support is adopted, use the stable outbox row ID as its idempotency key.
+  Workers atomically lease pending rows before sending; a crashed worker's claim becomes retryable after `MAIL_LEASE_SECONDS` (300 seconds by default). Delivery uses **at-least-once retry semantics**, capped at five attempts, so eventual delivery is not guaranteed. SMTP cannot provide exactly-once delivery: if the server accepts a message and the process crashes before recording it as sent, a retry may deliver a duplicate. Plain SMTP has no idempotency-key API, so every attempt for the same outbox row carries the same `Message-ID` (`<outbox-ID@domain>`) and an `X-InRole-Outbox-Id` header, which lets mail servers and clients recognise a duplicate. If an API-based provider with idempotency support is adopted, use that same key.
 - **Forgot password:** the log-in page links to a reset form. Without a mail server, open the reset email from the admin Outbox page during a demo.
 
 ## Security rules every page follows

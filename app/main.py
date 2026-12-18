@@ -237,6 +237,21 @@ def withdraw_application(aid):
     return redirect(url_for("main.dashboard"))
 
 
+def _change_status_if(application_id, expected, new_status):
+    """Change a status only if it is STILL `expected` (one atomic UPDATE). True if this request did it.
+
+    Reading a status and writing a new one later leaves a gap another request can land in
+    (a second tab, a double click, a moderator removing the vacancy). Putting the expected status
+    in the WHERE clause closes the gap: the database lets exactly one request win.
+    """
+    result = db.session.execute(
+        update(Application)
+        .where(Application.id == application_id, Application.status == expected)
+        .values(status=new_status)
+    )
+    return result.rowcount == 1
+
+
 @main_bp.route("/applications/<int:aid>/accept-offer", methods=["POST"])
 @role_required("applicant")
 def accept_offer(aid):
@@ -255,16 +270,23 @@ def accept_offer(aid):
         flash("Only an offer can be accepted.", "error")
         return redirect(url_for("main.dashboard"))
 
-    other_applications = Application.query.filter(
-        Application.applicant_id == current_user.id,
-        Application.id != application.id,
-        Application.status.in_(WITHDRAWABLE_STATUSES),
-    ).all()
-    previous_status = application.status
-    application.status = "Accepted"
+    # Claim the offer atomically. This fails (changes nothing) if the offer was withdrawn, removed
+    # or accepted by a racing request since we read it, and the database's unique index refuses a
+    # second accepted offer for the same applicant even if two requests get this far together.
+    try:
+        claimed = _change_status_if(application.id, "Offer", "Accepted")
+    except IntegrityError:
+        db.session.rollback()
+        flash("You have already accepted an offer. Only one offer can be accepted.", "error")
+        return redirect(url_for("main.dashboard"))
+    if not claimed:
+        db.session.rollback()
+        flash("This offer is no longer available to accept. Reload your dashboard to see its status.", "error")
+        return redirect(url_for("main.dashboard"))
+
     db.session.add(StatusEvent(
         application_id=application.id,
-        from_status=previous_status,
+        from_status="Offer",
         to_status="Accepted",
         note="Offer accepted by applicant.",
         created_by_id=current_user.id,
@@ -273,28 +295,28 @@ def accept_offer(aid):
         f"Application withdrawn because the applicant accepted another offer "
         f"(offer application #{application.id})."
     )
-    for other in other_applications:
+    # Withdraw the other active applications, each only if it is still in the status we saw.
+    for other in Application.query.filter(
+        Application.applicant_id == current_user.id,
+        Application.id != application.id,
+        Application.status.in_(WITHDRAWABLE_STATUSES),
+    ).all():
         previous_status = other.status
-        other.status = "Withdrawn"
-        db.session.add(StatusEvent(
-            application_id=other.id,
-            from_status=previous_status,
-            to_status="Withdrawn",
-            note=withdrawal_note,
-            created_by_id=current_user.id,
-        ))
+        if _change_status_if(other.id, previous_status, "Withdrawn"):
+            db.session.add(StatusEvent(
+                application_id=other.id,
+                from_status=previous_status,
+                to_status="Withdrawn",
+                note=withdrawal_note,
+                created_by_id=current_user.id,
+            ))
 
     try:
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        accepted = Application.query.filter_by(
-            applicant_id=current_user.id, status="Accepted"
-        ).first()
-        if accepted:
-            flash("You have already accepted an offer. Only one offer can be accepted.", "error")
-            return redirect(url_for("main.dashboard"))
-        raise
+        flash("You have already accepted an offer. Only one offer can be accepted.", "error")
+        return redirect(url_for("main.dashboard"))
 
     flash("Offer accepted. Your other active applications have been withdrawn.", "success")
     return redirect(url_for("main.dashboard"))

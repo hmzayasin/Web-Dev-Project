@@ -1,6 +1,6 @@
 """CV data retention (issue: account self-service and CV data retention).
 
-Rule: when an application is finished (Rejected, Withdrawn or Vacancy withdrawn), the copy of the
+Rule: when an application is finished (Rejected, Withdrawn, Vacancy withdrawn or Accepted), the copy of the
 CV sent with it is kept for CV_RETENTION_DAYS (default 180) after it finished, then deleted.
 The application record and its status history stay, so employers keep a correct history (R5),
 but the personal document is no longer stored.
@@ -17,7 +17,7 @@ from app.cv_files import remove_cv
 from app.models import Application, StatusEvent
 from app.timeutil import utcnow
 
-FINISHED = ("Rejected", "Withdrawn", "Vacancy withdrawn")
+FINISHED = ("Rejected", "Withdrawn", "Vacancy withdrawn", "Accepted")
 
 
 def finished_at(application):
